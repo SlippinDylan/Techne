@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TerminalPanel<ToolbarContent: View>: View {
+    private let position: ProjectTerminalBufferStore.Position?
     private let output: String
     private let emptyText: String
     private let explicitHeight: CGFloat?
@@ -9,11 +10,13 @@ struct TerminalPanel<ToolbarContent: View>: View {
 
     init(
         output: String,
+        position: ProjectTerminalBufferStore.Position? = nil,
         emptyText: String,
         height: CGFloat? = nil,
         configuration: ConsolePanelStyle.Configuration = ConsolePanelStyle.configuration(for: .embeddedTerminal),
         @ViewBuilder toolbarContent: @escaping () -> ToolbarContent
     ) {
+        self.position = position
         self.output = output
         self.emptyText = emptyText
         self.explicitHeight = height
@@ -41,7 +44,8 @@ struct TerminalPanel<ToolbarContent: View>: View {
         ConsoleTextViewport(
             text: displayedText,
             isPlaceholder: output.isEmpty,
-            padding: configuration.viewport.padding
+            padding: configuration.viewport.padding,
+            position: position
         )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .frame(height: viewportHeight)
@@ -62,10 +66,12 @@ struct TerminalPanel<ToolbarContent: View>: View {
 extension TerminalPanel where ToolbarContent == EmptyView {
     init(
         output: String,
+        position: ProjectTerminalBufferStore.Position? = nil,
         emptyText: String,
         height: CGFloat? = nil,
         configuration: ConsolePanelStyle.Configuration = ConsolePanelStyle.configuration(for: .embeddedTerminal)
     ) {
+        self.position = position
         self.output = output
         self.emptyText = emptyText
         self.explicitHeight = height

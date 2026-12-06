@@ -85,7 +85,11 @@ struct Project: Identifiable, Codable, Equatable, Sendable {
     var isRunning: Bool = false
     var runningProcessPID: Int32? = nil
     var uncommittedFileCount: Int = 0
-    var terminalOutput: String = ""
+    let terminalBuffer: ProjectTerminalBufferStore
+    @MainActor var terminalOutput: String {
+        get { terminalBuffer.text }
+        nonmutating set { terminalBuffer.replace(with: newValue) }
+    }
     var transitionState: ProjectTransitionState = .idle
 
     mutating func recordShellProcess(pid: Int32?) {
@@ -158,12 +162,7 @@ struct Project: Identifiable, Codable, Equatable, Sendable {
         }
         self.addedDate = Date()
 
-        // 运行时状态初始化
-        self.isRunning = false
-        self.runningProcessPID = nil
-        self.uncommittedFileCount = 0
-        self.terminalOutput = ""
-        self.transitionState = .idle
+        self.terminalBuffer = ProjectTerminalBufferStore()
     }
 
     // MARK: - 计算属性
@@ -256,12 +255,7 @@ struct Project: Identifiable, Codable, Equatable, Sendable {
             self.selectedStartupModeID = nil
         }
         
-        // 初始化运行时状态
-        self.isRunning = false
-        self.runningProcessPID = nil
-        self.uncommittedFileCount = 0
-        self.terminalOutput = ""
-        self.transitionState = .idle
+        self.terminalBuffer = ProjectTerminalBufferStore()
     }
 
     /// 显式非隔离编码
@@ -291,115 +285,9 @@ struct Project: Identifiable, Codable, Equatable, Sendable {
         try container.encodeIfPresent(selectedStartupModeID, forKey: .selectedStartupModeID)
         try container.encode(addedDate, forKey: .addedDate)
     }
-
-    nonisolated private struct CanonicalStartupConfiguration {
-        let startCommand: String
-        let availableStartupModes: [ProjectStartupMode]
-        let selectedStartupModeID: String?
-    }
-
-    nonisolated private static func defaultStartupMode(
-        for startCommand: String,
-        source: ProjectStartupModeSource = .importedLegacy
-    ) -> ProjectStartupMode {
-        ProjectStartupMode(
-            id: "default",
-            displayName: "默认",
-            startCommand: startCommand,
-            source: source
-        )
-    }
-
-    nonisolated private static func resolvedStartupModes(
-        _ startupModes: [ProjectStartupMode],
-        fallbackStartCommand: String,
-        preferredSource: ProjectStartupModeSource
-    ) -> [ProjectStartupMode] {
-        startupModes.isEmpty ? [defaultStartupMode(for: fallbackStartCommand, source: preferredSource)] : startupModes
-    }
-
-    nonisolated private static func preferredStartupModeSource(
-        commandConfigId: UUID?
-    ) -> ProjectStartupModeSource {
-        return commandConfigId == nil ? .importedLegacy : .commandConfig
-    }
-
-    nonisolated private static func canonicalStartupConfiguration(
-        startCommand: String,
-        availableStartupModes: [ProjectStartupMode],
-        selectedStartupModeID: String?,
-        preferredSource: ProjectStartupModeSource
-    ) -> CanonicalStartupConfiguration {
-        let resolvedStartCommand = normalizedStartCommand(
-            startCommand,
-            availableStartupModes: availableStartupModes,
-            selectedStartupModeID: selectedStartupModeID
-        )
-
-        if let matchingMode = availableStartupModes.first(where: { $0.startCommand == resolvedStartCommand }) {
-            return CanonicalStartupConfiguration(
-                startCommand: matchingMode.startCommand,
-                availableStartupModes: availableStartupModes,
-                selectedStartupModeID: matchingMode.id
-            )
-        }
-
-        let fallbackMode = defaultStartupMode(for: resolvedStartCommand, source: preferredSource)
-        return CanonicalStartupConfiguration(
-            startCommand: fallbackMode.startCommand,
-            availableStartupModes: [fallbackMode],
-            selectedStartupModeID: fallbackMode.id
-        )
-    }
-
-    nonisolated private static func normalizedStartCommand(
-        _ startCommand: String,
-        availableStartupModes: [ProjectStartupMode],
-        selectedStartupModeID: String?
-    ) -> String {
-        let trimmedStartCommand = startCommand.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedStartCommand.isEmpty == false {
-            return startCommand
-        }
-
-        if let selectedStartupModeID,
-           let selectedMode = availableStartupModes.first(where: { $0.id == selectedStartupModeID }) {
-            return selectedMode.startCommand
-        }
-
-        return availableStartupModes.first?.startCommand ?? startCommand
-    }
 }
 
 extension Project {
-    var selectedStartupMode: ProjectStartupMode? {
-        availableStartupModes.first(where: { $0.id == selectedStartupModeID })
-    }
-
-    mutating func selectStartupMode(id: String) {
-        guard let mode = availableStartupModes.first(where: { $0.id == id }) else {
-            return
-        }
-        selectedStartupModeID = mode.id
-        startCommand = mode.startCommand
-    }
-
-    init(
-        name: String,
-        path: String,
-        type: ProjectType,
-        commandConfigId: UUID?,
-        commandConfig: CommandConfig?
-    ) {
-        self = ProjectCommandSnapshotResolver.makeProject(
-            name: name,
-            path: path,
-            type: type,
-            commandConfigId: commandConfigId,
-            legacyConfig: commandConfig
-        )
-    }
-
     var hasLegacyConfigModes: Bool {
         commandConfigId != nil && availableStartupModes.contains { $0.source == .autoDetected }
     }

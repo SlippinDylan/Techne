@@ -221,6 +221,43 @@ struct ConsolePanelStyleTests {
 
     @MainActor
     @Test
+    func appendingTerminalOutputPreservesTheReadersTextSelection() throws {
+        let model = ConsoleOutputModel(output: "first line\n")
+        let hosted = makeHostedView(rootView: StatefulTerminalPanel(model: model).frame(width: 480, height: 260))
+        let textView = try #require(hosted.firstDescendant(ofType: NSTextView.self))
+        let selected = NSRange(location: 1, length: 4)
+        textView.setSelectedRange(selected)
+        model.output += "another line\n"
+        flushHostedView(hosted)
+        #expect(textView.string == model.output)
+        #expect(textView.selectedRange() == selected)
+    }
+
+    @MainActor @Test
+    func cappedProjectTerminalKeepsSelectionWhenRepeatedOutputScrollsOffTheFront() throws {
+        let buffer = ProjectTerminalBufferStore()
+        buffer.append(String(repeating: "🙂line\n", count: 10_000))
+        struct Panel: View {
+            let buffer: ProjectTerminalBufferStore
+            var body: some View { TerminalPanel(output: buffer.text, position: buffer.position, emptyText: "Empty") }
+        }
+        let hosted = makeHostedView(rootView: Panel(buffer: buffer).frame(width: 480, height: 260))
+        let textView = try #require(hosted.firstDescendant(ofType: NSTextView.self))
+        let selected = NSRange(location: 100, length: 12)
+        textView.setSelectedRange(selected)
+        let expected = (textView.string as NSString).substring(with: selected)
+        for _ in 0..<3 {
+            let before = buffer.position.trimmedUTF16
+            let oldSelection = textView.selectedRange()
+            buffer.append("🙂line\n")
+            flushHostedView(hosted)
+            #expect(textView.selectedRange().location == oldSelection.location - (buffer.position.trimmedUTF16 - before))
+            #expect((textView.string as NSString).substring(with: textView.selectedRange()) == expected)
+        }
+    }
+
+    @MainActor
+    @Test
     func terminalPanelPreservesReaderPositionWhenUserScrolledAwayFromBottom() {
         let model = ConsoleOutputModel(
             output: (0..<120).map { "line \($0)" }.joined(separator: "\n")
@@ -235,6 +272,11 @@ struct ConsolePanelStyleTests {
             Issue.record("Expected terminal panel to host an NSScrollView.")
             return
         }
+
+        let document = scrollView.documentView
+        let bottom = max((document?.frame.height ?? 0) - scrollView.contentSize.height, 0)
+        #expect(bottom > 0)
+        #expect(abs(scrollView.contentView.bounds.origin.y - bottom) <= 1)
 
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: 0))
         scrollView.reflectScrolledClipView(scrollView.contentView)

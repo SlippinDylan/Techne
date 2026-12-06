@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import os
 @testable import Techne
 
 @Suite(.serialized)
@@ -368,6 +369,51 @@ struct ProjectServiceStartupRecoveryTests {
         #expect(elapsed >= .milliseconds(350))
     }
 
+    @Test(arguments: [ProjectTransitionState.installing, .starting]) @MainActor
+    func delayedShellStartKeepsTheDetectedChildListenerPID(initialState: ProjectTransitionState) {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot.directoryURL
+        let service = makeProjectService(persistenceRoot: root)
+        var project = Project(name: "app", path: root.path, type: .devServer)
+        let shellPID: Int32 = 4101
+        let listenerPID: Int32 = 4102
+        project.recordShellProcess(pid: shellPID)
+        project.transitionState = initialState
+        service.projects = [project]
+        service.reconcileDetectedDevServers([DevServer(pid: listenerPID, processName: "node", port: 3000,
+                                                      projectPath: root.path, projectName: project.name,
+                                                      serverType: .vite, commandLine: "node")])
+        #expect(service.projects[0].transitionState == .idle)
+        if initialState == .installing {
+            service.handleProjectStartupEvent(.phaseStarted(.install), for: project, dependencyFingerprint: nil)
+        }
+        service.handleProjectStartupEvent(.phaseStarted(.start), for: project, dependencyFingerprint: nil)
+        service.handleProjectStartupEvent(.startCommandStarted(pid: shellPID), for: project, dependencyFingerprint: nil)
+        #expect(service.projects[0].runningProcessPID == listenerPID)
+        #expect(service.projects[0].isRunning && service.projects[0].transitionState == .idle)
+        #expect(service.devServerDetectionTriggeredProjectIDs.isEmpty)
+    }
+
+    @Test @MainActor
+    func delayedStartMessageKeepsAlreadyDetectedListenerReady() async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot.directoryURL
+        let service = makeProjectService(persistenceRoot: root)
+        let command = "while [ ! -f emit ]; do sleep .02; done; echo '\(ProjectStartupCoordinator.startPhaseMessage(command: "ready"))'; exec /bin/sleep 10"
+        let project = Project(name: "app", path: root.path, type: .devServer, startCommand: command, installStrategy: .never)
+        service.projects = [project]
+        try await service.startServer(for: project).get()
+        try #require(await waitUntil(timeout: .seconds(3)) { !service.devServerDetectionTriggeredProjectIDs.isEmpty })
+        let pid = try #require(service.projects[0].runningProcessPID)
+        service.reconcileDetectedDevServers([DevServer(pid: pid, processName: "node", port: 3000, projectPath: root.path,
+                                                      projectName: "app", serverType: .vite, commandLine: "node")])
+        let previousLength = service.projects[0].terminalOutput.count
+        try Data().write(to: root.appending(path: "emit"))
+        try #require(await waitUntil(timeout: .seconds(3)) { service.projects[0].terminalOutput.count > previousLength })
+        #expect(service.projects[0].transitionState == .idle)
+        try await service.stopServer(for: project).get()
+    }
+
     @Test(arguments: [0, 2])
     @MainActor
     func managedExitInvalidatesDetectedListenerAndSupersedesInFlightScan(exitCode: Int) async throws {
@@ -384,9 +430,9 @@ struct ProjectServiceStartupRecoveryTests {
         try await service.startServer(for: project).get()
         try #require(await waitUntil(timeout: .seconds(3)) { FileManager.default.fileExists(atPath: root.appending(path: "serving").path) })
         let pid = try #require(service.projects[0].runningProcessPID)
-        let listener = DevServer(id: pid, processName: "node", port: 3000, projectPath: root.path,
+        let listener = DevServer(pid: pid, processName: "node", port: 3000, projectPath: root.path,
                                  projectName: "dev", serverType: .vite, commandLine: "node")
-        let child = DevServer(id: 12, processName: "node", port: 3001, projectPath: nested.path,
+        let child = DevServer(pid: 12, processName: "node", port: 3001, projectPath: nested.path,
                               projectName: "nested", serverType: .vite, commandLine: "node")
         let gate = AsyncStream<Void>.makeStream()
         defer { gate.continuation.finish() }
@@ -417,6 +463,63 @@ struct ProjectServiceStartupRecoveryTests {
         #expect(published == [[listener, child], [child]])
         let related = DevServerProjectMatcher.relatedServers(detection.servers, projects: service.projects)
         #expect(service.projects.filter { $0.isRunning || related[$0.id] != nil }.map(\.id) == [nested.id])
+    }
+
+    @Test
+    @MainActor
+    func concurrentRefreshesForOneProjectShareOneTrailingSample() async throws {
+        let session = PreviewPersistenceSession()
+        let started = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        let count = OSAllocatedUnfairLock(initialState: 0)
+        let service = makeProjectService(persistenceRoot: session.persistenceRoot.directoryURL, readStatus: { _, _ in
+            let sample = count.withLock { value in value += 1; return value }
+            if sample == 1 {
+                started.continuation.yield()
+                for await _ in release.stream { break }
+            }
+            return ("branch", sample, false)
+        })
+        let project = Project(name: "project", path: session.persistenceRoot.directoryURL.path, type: .devServer)
+        service.projects = [project]
+        let first = Task { await service.refreshStatus(for: project.id) }
+        for await _ in started.stream { break }
+        for _ in 0..<20 { await service.refreshStatus(for: project.id) }
+        #expect(count.withLock { $0 } == 1)
+        release.continuation.finish()
+        await first.value
+        #expect(count.withLock { $0 } == 2)
+        #expect(service.projects.first?.uncommittedFileCount == 2)
+    }
+
+    @Test @MainActor
+    func workspaceRefreshDuringProcessScanPreservesDiscoveredPID() async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot.directoryURL
+        let scanning = AsyncStream<Void>.makeStream()
+        let resume = AsyncStream<Void>.makeStream()
+        let processes = ProcessService(runtime: .init(
+            processSnapshots: {
+                scanning.continuation.yield()
+                for await _ in resume.stream { break }
+                return [.init(pid: 7911, processGroupID: 7911, commandLine: "node /opt/pnpm dev",
+                              currentWorkingDirectory: root.path)]
+            }, processSnapshotForPID: { _ in nil }, processIDsInGroup: { _ in [] }, processGroupID: { _ in -1 },
+            sendSignalToProcessGroup: { _, _ in }, sendSignalToProcess: { _, _ in },
+            isProcessRunning: { _ in false }, sleep: { _ in }
+        ))
+        let service = makeProjectService(persistenceRoot: root, processService: processes,
+                                         readStatus: { _, _ in ("workspace", 3, false) })
+        let project = Project(name: "app", path: root.path, type: .devServer, startCommand: "pnpm dev")
+        service.projects = [project]
+        service.refreshAll()
+        for await _ in scanning.stream { break }
+        await service.refreshStatus(for: project.id)
+        resume.continuation.finish()
+        try #require(await waitUntil(timeout: .seconds(3)) { !service.isLoading })
+        #expect(service.projects[0].runningProcessPID == 7911)
+        #expect(service.projects[0].isRunning)
+        #expect(service.projects[0].uncommittedFileCount == 3)
     }
 
     @Test(arguments: [false, true])
@@ -479,7 +582,7 @@ struct ProjectServiceStartupRecoveryTests {
         service.projects = [project]
 
         let nestedServer = DevServer(
-            id: 26834,
+            pid: 26834,
             processName: "node",
             port: 3000,
             projectPath: "/Users/test/Portlens/app",

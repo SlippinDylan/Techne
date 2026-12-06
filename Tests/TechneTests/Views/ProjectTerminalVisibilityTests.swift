@@ -13,7 +13,7 @@ struct ProjectTerminalVisibilityTests {
 
     @Test
     func showsConsoleOnceProjectHasOutputHistory() {
-        var project = makeProject(type: .miniApp)
+        let project = makeProject(type: .miniApp)
         project.terminalOutput = "build started\n"
         #expect(!ProjectTerminalVisibility.showsConsole(for: project, expanded: false))
 
@@ -47,7 +47,7 @@ struct ProjectTerminalVisibilityTests {
 
     @Test
     func showsConsoleForDevServerProjectsUsingTheSameRules() {
-        var project = makeProject(type: .devServer)
+        let project = makeProject(type: .devServer)
         project.terminalOutput = "[系统] server ready\n"
 
         #expect(ProjectTerminalVisibility.showsConsole(for: project, expanded: true))

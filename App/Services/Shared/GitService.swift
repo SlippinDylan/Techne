@@ -60,16 +60,16 @@ final class GitService: Sendable {
     /// 放弃工作目录的所有更改
     /// - Parameter path: 项目路径
     /// - Returns: 操作结果
-    nonisolated func discardChanges(at path: String) -> Result<Void, ProjectServiceError> {
+    nonisolated func discardChanges(at path: String) async -> Result<Void, ProjectServiceError> {
         // 先恢复已跟踪文件的更改
-        let restoreResult = executeGitCommand(
+        let restoreResult = await executeGitCommand(
             at: path,
             arguments: ["restore", "."],
             operation: AppLocalized("operation.git.restore_changes")
         )
 
         // 清理未跟踪的文件
-        let cleanResult = executeGitCommand(
+        let cleanResult = await executeGitCommand(
             at: path,
             arguments: ["clean", "-fd"],
             operation: AppLocalized("operation.git.clean_untracked_files")
@@ -241,26 +241,18 @@ final class GitService: Sendable {
         at path: String,
         arguments: [String],
         operation: String
-    ) -> Result<Void, ProjectServiceError> {
+    ) async -> Result<Void, ProjectServiceError> {
         let task = Process()
         task.currentDirectoryURL = URL(fileURLWithPath: path)
         task.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         task.arguments = arguments
 
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
-        task.standardOutput = outputPipe
-        task.standardError = errorPipe
-
         do {
-            let terminationStatus = try ProcessUtils.runAndWaitForTerminationSync(task, errorDomain: "GitService")
-
-            if terminationStatus == 0 {
+            let result = try await ProcessUtils.runAndCapture(task)
+            if result.terminationStatus == 0 {
                 return .success(())
             } else {
-                // 读取错误输出
-                let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-                let errorMessage = String(data: errorData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? AppLocalized("error.unknown")
+                let errorMessage = String(decoding: result.standardError, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
 
                 // 不在这里记录日志，由调用方负责
                 return .failure(.gitOperationFailed(operation: operation, reason: errorMessage))

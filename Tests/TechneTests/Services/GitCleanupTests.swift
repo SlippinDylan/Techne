@@ -59,6 +59,44 @@ struct GitCleanupTests {
     }
 
     @Test @MainActor
+    func discardHoldsExclusiveAccessUntilCleanupFinishes() async throws {
+        final class SuspendedDiscard: ProjectOperationsManager {
+            let entered = AsyncStream<Void>.makeStream()
+            let resume = AsyncStream<Void>.makeStream()
+
+            nonisolated override init() { super.init() }
+
+            override func discardChanges(at path: String, projectName: String, category: String) async -> Result<Void, ProjectServiceError> {
+                entered.continuation.yield()
+                for await _ in resume.stream { break }
+                return .success(())
+            }
+        }
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot
+        let operations = SuspendedDiscard()
+        let service = ProjectService(commandConfigService: .init(persistenceService: .init(filename: "configs.json", root: root)),
+                                     operationsManager: operations, persistenceService: .init(filename: "projects.json", root: root),
+                                     logService: LogService(initialLogs: []), startupBehavior: .empty)
+        let project = Project(name: "fixture", path: root.directoryURL.path, type: .devServer)
+        service.projects = [project]
+        let discard = Task { await service.discardChanges(at: project.path) }
+        for await _ in operations.entered.stream { break }
+        #expect(service.projectsWithPendingOperations.contains(project.id))
+        for result in [await service.restartServer(for: project), await service.switchBranch(at: project.path, to: "target")] {
+            guard case .failure(.invalidConfiguration(let reason)) = result else {
+                Issue.record("Expected an operation conflict while discarding changes")
+                continue
+            }
+            #expect(reason == AppLocalized("error.project.operation_in_progress"))
+        }
+        #expect(await service.shutdownAllProjects().map(\.projectName) == [project.name])
+        operations.resume.continuation.finish()
+        try await discard.value.get()
+        #expect(service.projectsWithPendingOperations.isEmpty)
+    }
+
+    @Test @MainActor
     func branchSwitchRejectsConcurrentBranchAndRuntimeOperations() async throws {
         let session = PreviewPersistenceSession()
         let root = session.persistenceRoot
@@ -84,7 +122,9 @@ struct GitCleanupTests {
             return await service.switchBranch(at: directory.path, to: "target")
         }
         for await _ in scanning.stream { break }
-        for result in [await service.switchBranch(at: directory.path, to: "source"), await service.startServer(for: project),
+        let generated = directory.appending(path: "generated.txt")
+        try Data("working".utf8).write(to: generated)
+        for result in [await service.discardChanges(at: directory.path), await service.switchBranch(at: directory.path, to: "source"), await service.startServer(for: project),
                        await service.stopServer(for: project), await service.restartServer(for: project)] {
             guard case .failure(.invalidConfiguration(let reason)) = result else {
                 Issue.record("Expected an operation conflict")
@@ -92,6 +132,8 @@ struct GitCleanupTests {
             }
             #expect(reason == AppLocalized("error.project.operation_in_progress"))
         }
+        #expect(FileManager.default.fileExists(atPath: generated.path))
+        try FileManager.default.removeItem(at: generated)
         resume.continuation.finish()
         try await switching.value.get()
         #expect(service.projectsWithPendingOperations.isEmpty)

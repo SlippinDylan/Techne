@@ -114,21 +114,32 @@ struct ProjectListView: View {
         return ProjectCard(
             project: project, relatedServer: server,
             relatedInstances: server.map { server in chromeService.instances.filter { $0.isRelated(to: server) } } ?? [],
+            isProjectTerminalExpanded: Binding(get: { expandedTerminalProjectIDs.contains(project.id) }, set: { expanded in
+                if expanded { expandedTerminalProjectIDs.insert(project.id) }
+                else { expandedTerminalProjectIDs.remove(project.id) }
+            }),
+            actions: actions(for: project)
+        )
+    }
+
+    private func actions(for project: Project) -> ProjectCardActions {
+        ProjectCardActions(
             onRemove: { projectToRemove = project },
             onSwitchBranch: { branch in
                 Task { report(await projectService.switchBranch(at: project.path, to: branch, autoStart: projectType == .devServer)) }
             },
-            onDiscardChanges: { report(projectService.discardChanges(at: project.path)) },
+            onDiscardChanges: {
+                Task {
+                    report(await projectService.discardChanges(at: project.path))
+                    projectService.refreshProjectStatusAsync(at: project.path)
+                }
+            },
             onStartServer: { Task { report(await projectService.replaceAndStartServer(for: project)) } },
             onStopServer: { Task { report(await projectService.stopServer(for: project)) } },
             onRestartServer: { Task { report(await projectService.restartServer(for: project)) } },
             onResetMiniAppFileWatching: { Task { report(await projectService.resetMiniAppFileWatching(for: project)) } },
             onSwitchStartupMode: { mode in Task { report(await projectService.switchStartupMode(for: project, to: mode)) } },
             onRefresh: { projectService.refreshProjectStatusAsync(at: project.path) },
-            isProjectTerminalExpanded: Binding(get: { expandedTerminalProjectIDs.contains(project.id) }, set: { expanded in
-                if expanded { expandedTerminalProjectIDs.insert(project.id) }
-                else { expandedTerminalProjectIDs.remove(project.id) }
-            }),
             onBrowser: onBrowser, onError: onError, onKillInstance: closeInstance
         )
     }

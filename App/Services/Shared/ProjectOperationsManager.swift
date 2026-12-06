@@ -45,11 +45,11 @@ class ProjectOperationsManager {
         at path: String,
         projectName: String,
         category: String
-    ) -> Result<Void, ProjectServiceError> {
+    ) async -> Result<Void, ProjectServiceError> {
         // 使用全局辅助函数，彻底解决隔离冲突
         AppLogInfo(AppLocalizedFormat("log.git.discarding_changes", projectName), category: category)
 
-        let result = GitService.shared.discardChanges(at: path)
+        let result = await GitService.shared.discardChanges(at: path)
 
         switch result {
         case .success:

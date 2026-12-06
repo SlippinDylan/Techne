@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 struct ConsoleTextViewport: NSViewRepresentable {
@@ -7,6 +8,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
     let text: String
     let isPlaceholder: Bool
     let padding: CGFloat
+    var position: ProjectTerminalBufferStore.Position? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -15,36 +17,72 @@ struct ConsoleTextViewport: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = makeScrollView()
         let textView = makeTextView(padding: padding)
-        context.coordinator.textView = textView
         scrollView.documentView = textView
-        updateTextView(textView, using: context)
+        let coordinator = context.coordinator
+        coordinator.viewport = self
+        scrollView.contentView.postsFrameChangedNotifications = true
+        coordinator.resize = NotificationCenter.default.publisher(for: NSView.frameDidChangeNotification, object: scrollView.contentView)
+            .sink { [weak coordinator, weak scrollView] _ in
+                guard let coordinator, let scrollView else { return }
+                coordinator.viewport?.render(in: scrollView, coordinator: coordinator)
+            }
+        render(in: scrollView, coordinator: coordinator)
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        guard let textView = context.coordinator.textView ?? scrollView.documentView as? NSTextView else {
-            return
-        }
+        context.coordinator.viewport = self
+        render(in: scrollView, coordinator: context.coordinator)
+    }
 
-        context.coordinator.textView = textView
-        context.coordinator.lastKnownWidth = max(scrollView.contentSize.width, 1)
-        let previousViewportState = viewportState(for: scrollView)
-        let previousText = textView.string
-        updateTextView(textView, using: context)
-        textView.layoutSubtreeIfNeeded()
+    private func render(in scrollView: NSScrollView, coordinator: Coordinator) {
+        guard let textView = scrollView.documentView as? NSTextView, let storage = textView.textStorage,
+              scrollView.contentSize.height > 0, scrollView.contentSize.width > 1 else { return }
+        let width = scrollView.contentSize.width
+        let firstLayout = coordinator.cache.lastWidth == nil
+        let geometryChanged = width != coordinator.cache.lastWidth || padding != coordinator.cache.lastPadding
+        let change = coordinator.cache.update(text: text, placeholder: isPlaceholder, padding: padding, width: width, position: position)
+        let previousHeight = coordinator.lastHeight
+        coordinator.lastHeight = scrollView.contentSize.height
+        guard change != .unchanged || previousHeight != coordinator.lastHeight else { return }
 
-        if previousText != text {
-            let updatedViewportState = viewportState(for: scrollView)
-            if previousViewportState.shouldFollowOutput {
-                scrollToBottom(in: scrollView, viewportState: updatedViewportState)
-            } else {
-                restoreViewport(
-                    to: previousViewportState.originY,
-                    in: scrollView,
-                    viewportState: updatedViewportState
-                )
-            }
+        let previous = viewportState(for: scrollView, height: previousHeight)
+        var appendedRange: NSRange?
+        switch change {
+        case .replace: storage.setAttributedString(attributed(text))
+        case .append(let suffix):
+            let start = storage.length
+            storage.append(attributed(suffix))
+            if !geometryChanged { appendedRange = NSRange(location: start, length: storage.length - start) }
+        case .roll(let removed, let suffix):
+            let selections = textView.selectedRanges.map { NSValue(range: Self.selection($0.rangeValue, afterTrimming: removed)) }
+            storage.beginEditing()
+            storage.deleteCharacters(in: NSRange(location: 0, length: removed))
+            let start = storage.length
+            storage.append(attributed(suffix))
+            storage.endEditing()
+            textView.selectedRanges = selections
+            if !geometryChanged { appendedRange = NSRange(location: start, length: storage.length - start) }
+        case .layout, .unchanged: break
         }
+        if geometryChanged {
+            textView.textContainerInset = NSSize(width: padding, height: padding)
+            textView.textContainer?.containerSize = NSSize(width: max(width - 2 * padding, 1), height: .greatestFiniteMagnitude)
+        }
+        if change != .unchanged {
+            updateDocumentFrame(for: textView, proposedWidth: width, padding: padding, appendedRange: appendedRange)
+        }
+        let updated = viewportState(for: scrollView)
+        if firstLayout || previous.shouldFollowOutput {
+            scrollToBottom(in: scrollView, viewportState: updated)
+        } else {
+            restoreViewport(to: previous.originY, in: scrollView, viewportState: updated)
+        }
+    }
+
+    static func selection(_ range: NSRange, afterTrimming count: Int) -> NSRange {
+        let start = max(0, range.location - count)
+        return NSRange(location: start, length: max(0, NSMaxRange(range) - count) - start)
     }
 
     private func makeScrollView() -> NSScrollView {
@@ -66,7 +104,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
         let textContainer = NSTextContainer(
             size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         )
-        textContainer.widthTracksTextView = true
+        textContainer.widthTracksTextView = false
         textContainer.heightTracksTextView = false
         textContainer.lineFragmentPadding = 0
 
@@ -91,11 +129,11 @@ struct ConsoleTextViewport: NSViewRepresentable {
         textView.textContainerInset = NSSize(width: padding, height: padding)
         textView.allowsUndo = false
         textView.usesAdaptiveColorMappingForDarkAppearance = true
-        textView.textContainer?.widthTracksTextView = true
+        textView.insertionPointColor = .clear
         return textView
     }
 
-    private func updateTextView(_ textView: NSTextView, using context: Context) {
+    private func attributed(_ text: String) -> NSAttributedString {
         let textColor = isPlaceholder
             ? NSColor.secondaryLabelColor
             : NSColor.labelColor
@@ -103,15 +141,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
             .font: NSFont.monospacedSystemFont(ofSize: AppConfig.UI.smallFontSize, weight: .regular),
             .foregroundColor: textColor
         ]
-        let attributedString = NSAttributedString(string: text, attributes: attributes)
-
-        textView.textStorage?.setAttributedString(attributedString)
-        textView.insertionPointColor = .clear
-        updateDocumentFrame(
-            for: textView,
-            proposedWidth: context.coordinator.lastKnownWidth,
-            padding: padding
-        )
+        return NSAttributedString(string: text, attributes: attributes)
     }
 
     private func scrollToBottom(in scrollView: NSScrollView, viewportState: ViewportState) {
@@ -130,7 +160,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
-    private func updateDocumentFrame(for textView: NSTextView, proposedWidth: CGFloat, padding: CGFloat) {
+    private func updateDocumentFrame(for textView: NSTextView, proposedWidth: CGFloat, padding: CGFloat, appendedRange: NSRange?) {
         let width = max(proposedWidth, 1)
         guard let textContainer = textView.textContainer,
               let layoutManager = textView.layoutManager else {
@@ -138,19 +168,19 @@ struct ConsoleTextViewport: NSViewRepresentable {
             return
         }
 
-        textContainer.containerSize = NSSize(
-            width: max(width - (padding * 2), 1),
-            height: CGFloat.greatestFiniteMagnitude
-        )
-        layoutManager.ensureLayout(for: textContainer)
+        if let appendedRange {
+            layoutManager.ensureLayout(forCharacterRange: appendedRange)
+        } else {
+            layoutManager.ensureLayout(for: textContainer)
+        }
 
         let textHeight = layoutManager.usedRect(for: textContainer).height
         let totalHeight = ceil(textHeight + (padding * 2))
         textView.frame = NSRect(x: 0, y: 0, width: width, height: max(totalHeight, 1))
     }
 
-    private func viewportState(for scrollView: NSScrollView) -> ViewportState {
-        let viewportHeight = max(scrollView.contentSize.height, 0)
+    private func viewportState(for scrollView: NSScrollView, height: CGFloat? = nil) -> ViewportState {
+        let viewportHeight = max(height ?? scrollView.contentSize.height, 0)
         let documentHeight = max(scrollView.documentView?.frame.height ?? 0, 0)
         let maxLegalOriginY = max(documentHeight - viewportHeight, 0)
         let originY = min(max(scrollView.contentView.bounds.origin.y, 0), maxLegalOriginY)
@@ -169,7 +199,48 @@ struct ConsoleTextViewport: NSViewRepresentable {
     }
 
     final class Coordinator {
-        fileprivate var textView: NSTextView?
-        fileprivate var lastKnownWidth: CGFloat = 1
+        fileprivate var viewport: ConsoleTextViewport?
+        fileprivate var resize: AnyCancellable?
+        fileprivate var lastHeight: CGFloat?
+        fileprivate var cache = RenderCache()
+    }
+
+    struct RenderCache {
+        enum Change: Equatable { case unchanged, replace, append(String), roll(removedUTF16: Int, suffix: String), layout }
+        private var lastPosition: ProjectTerminalBufferStore.Position?
+        private var lastRenderedText: String?
+        private var lastIsPlaceholder: Bool?
+        private(set) var lastPadding: CGFloat?
+        private(set) var lastWidth: CGFloat?
+
+        mutating func update(text: String, placeholder: Bool, padding: CGFloat, width: CGFloat,
+                             position: ProjectTerminalBufferStore.Position? = nil) -> Change {
+            guard width > 1 else { return .unchanged }
+            defer {
+                lastPosition = position
+                lastRenderedText = text
+                lastIsPlaceholder = placeholder
+                lastPadding = padding
+                lastWidth = width
+            }
+            guard lastIsPlaceholder == placeholder, let previous = lastRenderedText else { return .replace }
+            if let position {
+                guard let lastPosition, lastPosition.generation == position.generation else { return .replace }
+                let trimmed = position.trimmedUTF16 - lastPosition.trimmedUTF16
+                if trimmed > 0 {
+                    let length = previous.utf16.count
+                    let removed = min(length, trimmed)
+                    let suffix = text.utf16.dropFirst(length - removed)
+                    return .roll(removedUTF16: removed, suffix: String(decoding: suffix, as: UTF16.self))
+                }
+            }
+            if text == previous {
+                return width == lastWidth && padding == lastPadding ? .unchanged : .layout
+            }
+            if text.utf8.starts(with: previous.utf8) {
+                return .append(String(decoding: text.utf8.dropFirst(previous.utf8.count), as: UTF8.self))
+            }
+            return .replace
+        }
     }
 }
