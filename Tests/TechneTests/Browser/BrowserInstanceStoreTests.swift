@@ -137,7 +137,7 @@ struct BrowserInstanceStoreTests {
         let loaded = try store.loadTrackedInstances()
         let instance = try #require(loaded.first?.makeChromeInstance())
         let server = DevServer(
-            id: 111,
+            pid: 111,
             processName: "node",
             port: 5173,
             projectPath: "/Users/test/project",
@@ -183,7 +183,7 @@ struct BrowserInstanceStoreTests {
         let loaded = try store.loadTrackedInstances()
         let instance = try #require(loaded.first?.makeChromeInstance())
         let server = DevServer(
-            id: 222,
+            pid: 222,
             processName: "node",
             port: 4173,
             projectPath: "/Users/other/project",

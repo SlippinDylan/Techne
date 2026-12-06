@@ -41,6 +41,7 @@ struct ApplicationRelaunchControllerTests {
         let controller = ApplicationRelaunchController(prepareForTermination: { true }, terminateApplication: { })
         let delegate = AppDelegate(
             relaunchController: controller,
+            flushLogs: {},
             reopenApplication: { reopenCount += 1 }
         )
 
@@ -55,6 +56,7 @@ struct ApplicationRelaunchControllerTests {
         let controller = ApplicationRelaunchController(prepareForTermination: { true }, terminateApplication: { })
         let delegate = AppDelegate(
             relaunchController: controller,
+            flushLogs: {},
             reopenApplication: { reopenCount += 1 }
         )
 

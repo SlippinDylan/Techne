@@ -8,7 +8,13 @@
 import Foundation
 
 struct DevServer: Identifiable, Hashable {
-    let id: Int32  // PID
+    struct ID: Hashable, Sendable {
+        let pid: Int32
+        let port: Int
+    }
+
+    var id: ID { ID(pid: pid, port: port) }
+    let pid: Int32
     let processName: String  // 进程名称（node, bun, deno 等）
     let port: Int  // 端口号
     let projectPath: String  // 项目路径

@@ -109,9 +109,18 @@ final class LogService {
     private let maxLogCount = 500
     private let persistenceService: PersistenceService<LogEntry>?
 
+    typealias WriteLogs = @Sendable ([LogEntry], URL) -> Result<Void, ProjectServiceError>
+    private let writeLogs: WriteLogs
+    private let writer = DispatchQueue(label: "Techne.LogPersistence", qos: .utility)
+    @ObservationIgnored private var pendingSave: Task<Void, Never>?
+    @ObservationIgnored private var revision = 0
+    @ObservationIgnored private var savedRevision = 0
+
     private(set) var persistenceError: ProjectServiceError?
 
-    init(persistenceService: PersistenceService<LogEntry> = PersistenceService(filename: "logs.json")) {
+    init(persistenceService: PersistenceService<LogEntry> = PersistenceService(filename: "logs.json"),
+         writeLogs: @escaping WriteLogs = PersistenceService<LogEntry>.write) {
+        self.writeLogs = writeLogs
         self.persistenceService = persistenceService
         do {
             logs = try persistenceService.load()
@@ -121,6 +130,7 @@ final class LogService {
     }
 
     init(initialLogs: [LogEntry]) {
+        writeLogs = PersistenceService<LogEntry>.write
         persistenceService = nil
         self.logs = initialLogs
     }
@@ -133,11 +143,11 @@ final class LogService {
     func error(_ message: String, category: String = "General") { addLog(level: .error, message: message, category: category) }
 
     func clearLogs() throws(ProjectServiceError) {
-        if case .failure(let error) = persistenceService?.save([]) {
-            report(error)
-            throw error
-        }
-        persistenceError = nil
+        try writeImmediately([]).get()
+        pendingSave?.cancel()
+        pendingSave = nil
+        revision += 1
+        savedRevision = revision
         logs.removeAll()
     }
 
@@ -147,15 +157,53 @@ final class LogService {
         let entry = LogEntry(level: level, message: message, category: category)
         logs.insert(entry, at: 0)
         if logs.count > maxLogCount { logs.removeLast(logs.count - maxLogCount) }
-        saveLogs()
+        guard let persistenceService, persistenceService.loadError == nil else { return }
+        revision += 1
+        pendingSave?.cancel()
+        pendingSave = Task { [self] in
+            do { try await Task.sleep(for: .seconds(AppConfig.Persistence.saveDebounce)) }
+            catch { return }
+            let version = revision
+            let entries = logs
+            let url = persistenceService.storageURL
+            writer.async { [writeLogs] in
+                let result = writeLogs(entries, url)
+                Task { @MainActor [weak self] in
+                    guard let self, self.revision == version else { return }
+                    switch result {
+                    case .success:
+                        self.savedRevision = version
+                        self.persistenceError = nil
+                    case .failure(let error): self.report(error)
+                    }
+                }
+            }
+        }
     }
 
-    private func saveLogs() {
-        guard let persistenceService else { return }
-        switch persistenceService.save(logs) {
+    @discardableResult
+    func flush() -> Result<Void, ProjectServiceError> {
+        pendingSave?.cancel()
+        pendingSave = nil
+        if let error = persistenceService?.loadError { return .failure(error) }
+        guard revision != savedRevision else { return .success(()) }
+        // Ignore completions from writes queued before this barrier.
+        revision += 1
+        let result = writeImmediately(logs)
+        if case .success = result { savedRevision = revision }
+        return result
+    }
+
+    private func writeImmediately(_ entries: [LogEntry]) -> Result<Void, ProjectServiceError> {
+        guard let persistenceService else { return .success(()) }
+        if let error = persistenceService.loadError { return .failure(error) }
+        let url = persistenceService.storageURL
+        let result = writer.sync { writeLogs(entries, url) }
+        switch result {
         case .success: persistenceError = nil
         case .failure(let error): report(error)
         }
+        return result
     }
 
     private func report(_ error: ProjectServiceError) {

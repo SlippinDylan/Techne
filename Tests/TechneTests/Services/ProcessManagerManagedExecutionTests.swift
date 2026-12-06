@@ -4,6 +4,27 @@ import Testing
 @testable import Techne
 
 struct ProcessManagerManagedExecutionTests {
+    @Test @MainActor
+    func cancellationDeliversPendingTerminalTailBeforeCompletion() async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot.directoryURL
+        let manager = ProcessManager(logService: LogService(initialLogs: [])) { [root.path] }
+        let project = Project(name: "app", path: root.path, type: .devServer)
+        let plan = ProjectStartupPlan(phases: [], messages: [],
+                                      shellScript: "printf 'last output__TECH'; touch ready; exec /bin/sleep 10",
+                                      installDirectory: nil, shouldInstallDependencies: false, dependencyFingerprint: nil)
+        let delivered = Mutex<[String]>([])
+        try manager.startProject(for: project, category: "test", plan: plan, onStart: { _ in }, onEvent: { _ in },
+                                 onCompletion: { _ in delivered.withLock { $0.append("<completed>") } },
+                                 onOutputUpdate: { _, text in delivered.withLock { $0.append(text) } }).get()
+        try #require(await waitUntil { FileManager.default.fileExists(atPath: root.appending(path: "ready").path) })
+        manager.cancelManagedExecution(for: project.id)
+        try #require(await waitUntil { delivered.withLock { $0.contains("<completed>") } })
+        let updates = delivered.withLock { $0 }
+        #expect(updates.last == "<completed>")
+        #expect(updates.joined().components(separatedBy: "last output__TECH").count == 2)
+    }
+
     @Test(arguments: [false, true]) @MainActor
     func stoppingParentPreservesManagedChildInSameProcessGroup(leaderInChild: Bool) async throws {
         let session = PreviewPersistenceSession()

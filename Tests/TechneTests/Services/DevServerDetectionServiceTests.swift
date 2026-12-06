@@ -1,9 +1,30 @@
 import Foundation
 import Testing
+import os
 @testable import Techne
 
 @MainActor
 struct DevServerDetectionServiceTests {
+    @Test
+    func duplicateListenersUseOneMetadataBatchAndUniqueEndpoints() async {
+        let batches = OSAllocatedUnfairLock(initialState: [[Int32]]())
+        let parser = DevServerParser(devProcesses: ["node"], metadata: { pids in
+            batches.withLock { $0.append(pids) }
+            return ([11: "node vite", 12: "node next"], [11: "/web", 12: "/api"])
+        })
+        let servers = await parser.parseDevServers(from: """
+        node 11 user 5u IPv4 0x1 0t0 TCP *:3000 (LISTEN)
+        node 11 user 6u IPv6 0x2 0t0 TCP *:3000 (LISTEN)
+        node 11 user 7u IPv4 0x3 0t0 TCP 127.0.0.1:3001 (LISTEN)
+        node 12 user 8u IPv6 0x4 0t0 TCP [::1]:3000 (LISTEN)
+        """)
+        #expect(batches.withLock { $0 } == [[11, 12]])
+        #expect(servers.map(\.port) == [3000, 3001, 3000])
+        #expect(Set(servers.map(\.id)).count == 3)
+        #expect(servers.map(\.projectPath) == ["/web", "/web", "/api"])
+        #expect(servers.map(\.serverType) == [.vite, .vite, .nextjs])
+    }
+
     @Test
     func largeScanDrainsBothPipesAndRunsPendingRefresh() async throws {
         let started = AsyncStream<Void>.makeStream()

@@ -15,24 +15,6 @@ enum ProcessUtils {
         let standardError: Data
     }
 
-    nonisolated static func runAndWaitForTerminationSync(_ process: Process, errorDomain: String = "ProcessUtils") throws -> Int32 {
-        let semaphore = DispatchSemaphore(value: 0)
-        let state = LockedResultBox<Int32>(errorDomain: errorDomain)
-
-        Task {
-            do {
-                let terminationStatus = try await runAndWaitForTermination(process)
-                state.store(.success(terminationStatus))
-            } catch {
-                state.store(.failure(error))
-            }
-            semaphore.signal()
-        }
-
-        semaphore.wait()
-        return try state.value.get()
-    }
-
     nonisolated static func runAndCapture(_ process: Process) async throws -> CaptureResult {
         let output = LockedDataBuffer()
         let errors = LockedDataBuffer()
@@ -122,32 +104,5 @@ private final class LockedDataBuffer: @unchecked Sendable {
 
     nonisolated var data: Data {
         storage.withLock { $0 }
-    }
-}
-
-private struct LockedResultBox<T: Sendable>: Sendable {
-    private let errorDomain: String
-    private let storage = OSAllocatedUnfairLock<Result<T, Error>?>(initialState: nil)
-
-    nonisolated init(errorDomain: String) {
-        self.errorDomain = errorDomain
-    }
-
-    nonisolated func store(_ result: Result<T, Error>) {
-        storage.withLock { state in
-            state = result
-        }
-    }
-
-    nonisolated var value: Result<T, Error> {
-        storage.withLock { state in
-            state ?? .failure(
-                NSError(
-                    domain: errorDomain,
-                    code: -1,
-                    userInfo: [NSLocalizedDescriptionKey: AppLocalized("error.process.wait_result_missing")]
-                )
-            )
-        }
     }
 }

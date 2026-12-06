@@ -1,121 +1,66 @@
-//
-//  DevServerParser.swift
-//  Techne
-//
-//  Created by SlippinDylan on 2025/12/15.
-//
-
 import Foundation
 
-/// 开发服务器解析器
-/// 负责解析 lsof 输出并提取服务器信息
-final class DevServerParser: Sendable {
+nonisolated struct DevServerParser: Sendable {
+    typealias Metadata = (commands: [Int32: String], directories: [Int32: String])
     private let devProcesses: [String]
+    private let metadata: @Sendable ([Int32]) async -> Metadata
+    private static let listener = try! NSRegularExpression(
+        pattern: #"^(\S+)\s+(\d+)\s+(?:\S+\s+){6}\S+:(\d+)\s+\(LISTEN\)\s*$"#
+    )
 
-    /// 初始化解析器
-    /// - Parameter devProcesses: 开发进程关键词列表，默认从 AppConfig 读取
-    nonisolated init(devProcesses: [String] = AppConfig.DevServer.devProcesses) {
+    init(devProcesses: [String] = AppConfig.DevServer.devProcesses,
+         metadata: @escaping @Sendable ([Int32]) async -> Metadata = Self.loadMetadata) {
         self.devProcesses = devProcesses
+        self.metadata = metadata
     }
 
-    // MARK: - Public Methods
-
-    /// 解析 lsof 输出
-    nonisolated func parseDevServers(from output: String) async -> [DevServer] {
-        let lines = output.components(separatedBy: "\n")
-        var servers: [DevServer] = []
-
-        for line in lines {
-            // 只匹配开发相关的进程
-            guard isDevProcess(line) else { continue }
-
-            if let server = await parseServerLine(line) {
-                servers.append(server)
+    func parseDevServers(from output: String) async -> [DevServer] {
+        var seen = Set<DevServer.ID>()
+        var listeners: [(DevServer.ID, String)] = []
+        for line in output.split(whereSeparator: \.isNewline) {
+            let text = String(line)
+            guard devProcesses.contains(where: text.contains),
+                  let match = Self.listener.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { continue }
+            let fields = text as NSString
+            guard let pid = Int32(fields.substring(with: match.range(at: 2))),
+                  let port = Int(fields.substring(with: match.range(at: 3))) else { continue }
+            let id = DevServer.ID(pid: pid, port: port)
+            if seen.insert(id).inserted {
+                listeners.append((id, fields.substring(with: match.range(at: 1))))
             }
         }
-
-        return servers
+        guard !listeners.isEmpty else { return [] }
+        let info = await metadata(Set(listeners.map { $0.0.pid }).sorted())
+        return listeners.map { endpoint, name in
+            let command = info.commands[endpoint.pid] ?? ""
+            let path = info.directories[endpoint.pid] ?? ""
+            return DevServer(pid: endpoint.pid, processName: name, port: endpoint.port, projectPath: path,
+                             projectName: extractProjectName(from: path), serverType: detectServerType(from: command),
+                             commandLine: command)
+        }
     }
 
-    // MARK: - Private Methods
-
-    /// 检查是否是开发进程
-    private nonisolated func isDevProcess(_ line: String) -> Bool {
-        return devProcesses.contains { line.contains($0) }
+    private static func loadMetadata(_ pids: [Int32]) async -> Metadata {
+        let list = pids.map(String.init).joined(separator: ",")
+        let ps = Process()
+        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+        ps.arguments = ["-p", list, "-ww", "-o", "pid=,command="]
+        let cwd = SystemProcessInspector.makeCurrentWorkingDirectoryTask()
+        cwd?.arguments = ["-a", "-p", list, "-d", "cwd", "-Fn"]
+        async let commandOutput = output(of: ps)
+        async let cwdOutput = output(of: cwd)
+        var commands: [Int32: String] = [:]
+        for line in await commandOutput.split(whereSeparator: \.isNewline) {
+            let fields = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+            if fields.count == 2, let pid = Int32(fields[0]) { commands[pid] = String(fields[1]) }
+        }
+        return (commands, SystemProcessInspector.parseCurrentWorkingDirectories(from: await cwdOutput))
     }
 
-    /// 解析单行服务器信息
-    private nonisolated func parseServerLine(_ line: String) async -> DevServer? {
-        // 格式: COMMAND  PID  USER  FD  TYPE  DEVICE  SIZE/OFF  NODE  NAME
-        // 例如: node    1234 user  28u IPv4  0x123...  0t0  TCP *:5173 (LISTEN)
-
-        // 使用正则表达式解析，避免空格分割问题
-        let pattern = #"^(\S+)\s+(\d+)\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+(.+)$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: []),
-              let match = regex.firstMatch(in: line, options: [], range: NSRange(line.startIndex..., in: line)),
-              match.numberOfRanges >= 4 else {
-            return nil
-        }
-
-        // 提取进程名
-        guard let processNameRange = Range(match.range(at: 1), in: line) else {
-            return nil
-        }
-        let processName = String(line[processNameRange])
-
-        // 提取 PID
-        guard let pidRange = Range(match.range(at: 2), in: line),
-              let pid = Int32(String(line[pidRange])) else {
-            return nil
-        }
-
-        // 提取端口信息（NAME 字段）
-        guard let portStringRange = Range(match.range(at: 3), in: line) else {
-            return nil
-        }
-        let portString = String(line[portStringRange])
-
-        guard let port = extractPort(from: portString) else {
-            return nil
-        }
-
-        // 获取详细信息
-        let commandLine = await output(of: SystemProcessInspector.makeCommandLineTask(pid: pid))
-        let cwd = await output(of: SystemProcessInspector.makeCurrentWorkingDirectoryTask(pid: pid))
-        let projectPath = SystemProcessInspector.parseCurrentWorkingDirectories(from: cwd)[pid] ?? ""
-        let projectName = extractProjectName(from: projectPath)
-        let serverType = detectServerType(from: commandLine)
-
-        return DevServer(
-            id: pid,
-            processName: processName,
-            port: port,
-            projectPath: projectPath,
-            projectName: projectName,
-            serverType: serverType,
-            commandLine: commandLine
-        )
-    }
-
-    /// 提取端口号
-    private nonisolated func extractPort(from portString: String) -> Int? {
-        // 格式: *:5173 (LISTEN) 或 127.0.0.1:5173 (LISTEN) 或 TCP *:5173 (LISTEN)
-        let components = portString.components(separatedBy: ":")
-        guard let lastComponent = components.last else {
-            return nil
-        }
-
-        // 提取数字部分，去掉 " (LISTEN)" 等后缀
-        let portString = lastComponent.trimmingCharacters(in: .whitespaces)
-        let digits = portString.components(separatedBy: .whitespaces).first ?? portString
-        return Int(digits)
-    }
-
-    private nonisolated func output(of task: Process?) async -> String {
-        // Process metadata may disappear between the listener snapshot and inspection.
-        guard let task, let result = try? await ProcessUtils.runAndCapture(task),
-              result.terminationStatus == 0 else { return "" }
-        return String(decoding: result.standardOutput, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    private static func output(of task: Process?) async -> String {
+        // A PID can exit during a batch. Keep metadata returned for the remaining listeners.
+        guard let task, let result = try? await ProcessUtils.runAndCapture(task) else { return "" }
+        return String(decoding: result.standardOutput, as: UTF8.self)
     }
 
     /// 提取项目名称

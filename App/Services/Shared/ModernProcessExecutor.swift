@@ -48,11 +48,13 @@ final actor ModernProcessExecutor: Sendable {
                 try gate.fileHandleForWriting.write(contentsOf: Data("\n".utf8))
                 try gate.fileHandleForWriting.close()
                 onStart?(child.processIdentifier)
-            }, onOutput: batcher.process, onError: batcher.process)
+            }, onOutput: { batcher.process($0, stream: .stdout) }, onError: { batcher.process($0, stream: .stderr) })
             // A child can redirect both streams and outlive the shell.
             while try group.isAlive() { try await Task.sleep(for: .milliseconds(100)) }
-            return (code, batcher.flush())
+            return (code, await batcher.flush())
         } catch {
+            let finalOutput = await batcher.flush()
+            if !finalOutput.isEmpty { onOutput(finalOutput) }
             // Cleanup must run even when the calling task is already cancelled.
             try await Task { try await group.stop() }.value
             throw error
@@ -181,56 +183,5 @@ nonisolated final class ManagedShellGroup: Sendable {
             throw ProjectServiceError.processStopFailed(AppLocalizedFormat("error.process.group_force_stop_failed", pid))
         }
         identity.withLock { $0 = nil }
-    }
-}
-
-/// 内部辅助类：实现输出流的 100ms 窗口批处理
-private final class StreamBatcher: @unchecked Sendable {
-    nonisolated(unsafe) private var pendingOutput = ""
-    nonisolated(unsafe) private var workItem: DispatchWorkItem?
-    private let onOutput: @Sendable (String) -> Void
-    private let queue: DispatchQueue
-    private let lock = NSLock()
-
-    nonisolated init(onOutput: @escaping @Sendable (String) -> Void, queue: DispatchQueue) {
-        self.onOutput = onOutput
-        self.queue = queue
-    }
-
-    nonisolated func process(data: Data) {
-        guard let text = String(data: data, encoding: .utf8) else { return }
-        
-        lock.lock()
-        pendingOutput += text
-        
-        workItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            guard let self = self else { return }
-            self.lock.lock()
-            let output = self.pendingOutput
-            self.pendingOutput = ""
-            self.lock.unlock()
-            
-            if !output.isEmpty {
-                self.onOutput(output)
-            }
-        }
-        
-        self.workItem = item
-        lock.unlock()
-        queue.asyncAfter(deadline: .now() + 0.1, execute: item)
-    }
-    
-    /// 依据要求：显式强制冲刷缓冲区，不等待 100ms 窗口
-    nonisolated func flush() -> String {
-        lock.lock()
-        defer { lock.unlock() }
-        
-        workItem?.cancel()
-        workItem = nil
-        
-        let result = pendingOutput
-        pendingOutput = ""
-        return result
     }
 }

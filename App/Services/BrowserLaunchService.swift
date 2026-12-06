@@ -21,23 +21,32 @@ enum BrowserLaunchError: LocalizedError {
 @MainActor
 final class BrowserLaunchService {
     private static var activeLaunchKeys: Set<String> = []
+    private static var launchingDebugPorts: Set<Int> = []
 
+    private let listeningPortTask: @Sendable (Int) -> Process?
     private let instanceStore: BrowserInstanceStore
-    private let workspace: NSWorkspace
+    private let openApplication: @MainActor (BrowserLaunchPlan) async throws -> Int32
 
     init(
         instanceStore: BrowserInstanceStore = BrowserInstanceStore(),
-        workspace: NSWorkspace = .shared
+        workspace: NSWorkspace = .shared,
+        openApplication: (@MainActor (BrowserLaunchPlan) async throws -> Int32)? = nil,
+        listeningPortTask: @escaping @Sendable (Int) -> Process? = SystemProcessInspector.makeListeningPortTask(port:)
     ) {
+        self.listeningPortTask = listeningPortTask
         self.instanceStore = instanceStore
-        self.workspace = workspace
+        self.openApplication = openApplication ?? { try await Self.open(plan: $0, workspace: workspace).processIdentifier }
     }
 
     func launchBrowser(_ request: BrowserLaunchRequest) async -> Result<Int32, Error> {
         guard reserveLaunch(for: request.launchKey) else {
             return .failure(BrowserLaunchError.launchAlreadyInProgress)
         }
-        defer { releaseLaunch(for: request.launchKey) }
+        var resolvedDebugPort: Int?
+        defer {
+            if let resolvedDebugPort { Self.launchingDebugPorts.remove(resolvedDebugPort) }
+            releaseLaunch(for: request.launchKey)
+        }
 
         var profileDirectoryURL: URL? = nil
 
@@ -45,13 +54,13 @@ final class BrowserLaunchService {
             profileDirectoryURL = request.tracksInstance
                 ? try instanceStore.makeUniqueProfileDirectory(named: request.profileDirectoryName)
                 : nil
-            let resolvedDebugPort = try resolveDebugPort(for: request)
+            resolvedDebugPort = try await reserveDebugPort(for: request)
             let plan = try BrowserLaunchPlan(
                 request: request,
                 profileDirectoryURL: profileDirectoryURL,
                 resolvedDebugPort: resolvedDebugPort
             )
-            let app = try await open(plan: plan)
+            let pid = try await openApplication(plan)
 
             if request.tracksInstance {
                 guard let profileDirectoryURL else {
@@ -60,7 +69,7 @@ final class BrowserLaunchService {
 
                 let record = BrowserInstanceRecord(
                     instanceName: profileDirectoryURL.lastPathComponent,
-                    pid: app.processIdentifier,
+                    pid: pid,
                     browserName: request.browser.type.rawValue,
                     browserBundleID: request.browser.type.bundleId,
                     browserAppPath: request.browser.appPath,
@@ -74,7 +83,7 @@ final class BrowserLaunchService {
             }
 
             NotificationCenter.default.post(name: .browserDidOpen, object: nil)
-            return .success(app.processIdentifier)
+            return .success(pid)
         } catch {
             if let profileDirectoryURL {
                 try? FileManager.default.removeItem(at: profileDirectoryURL)
@@ -96,19 +105,28 @@ final class BrowserLaunchService {
         Self.activeLaunchKeys.remove(launchKey)
     }
 
-    private func resolveDebugPort(for request: BrowserLaunchRequest) throws -> Int? {
+    private func reserveDebugPort(for request: BrowserLaunchRequest) async throws -> Int? {
         guard request.tracksInstance else {
             return nil
         }
 
-        let startingPort = request.requestedDebugPort ?? AppConfig.Browser.defaultDebugPort
-        guard let port = findAvailablePort(startingFrom: startingPort) else {
-            throw BrowserLaunchError.debugPortUnavailable
+        let start = max(0, request.requestedDebugPort ?? AppConfig.Browser.defaultDebugPort)
+        guard start < AppConfig.Browser.maxPort else { throw BrowserLaunchError.debugPortUnavailable }
+        for port in start..<AppConfig.Browser.maxPort {
+            guard Self.launchingDebugPorts.insert(port).inserted else { continue }
+            var reserved = false
+            defer { if !reserved { Self.launchingDebugPorts.remove(port) } }
+            guard let available = await isPortAvailable(port) else { throw BrowserLaunchError.debugPortUnavailable }
+            // A freshly opened browser can be tracked before its debugging socket starts listening.
+            if available, try !instanceStore.loadTrackedInstances(cleanupStale: false).contains(where: { $0.debugPort == port }) {
+                reserved = true
+                return port
+            }
         }
-        return port
+        throw BrowserLaunchError.debugPortUnavailable
     }
 
-    private func open(plan: BrowserLaunchPlan) async throws -> NSRunningApplication {
+    private static func open(plan: BrowserLaunchPlan, workspace: NSWorkspace) async throws -> NSRunningApplication {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = plan.activates
         configuration.createsNewApplicationInstance = plan.createsNewApplicationInstance
@@ -132,29 +150,16 @@ final class BrowserLaunchService {
     /// - Parameter port: 要检查的端口号
     /// - Returns: true 表示端口可用，false 表示端口被占用，nil 表示无法确定
     /// - Note: 这是一个 nonisolated 方法，可以在后台线程安全调用
-    nonisolated func isPortAvailable(_ port: Int) -> Bool? {
-        guard let task = SystemProcessInspector.makeListeningPortTask(port: port) else {
+    nonisolated func isPortAvailable(_ port: Int) async -> Bool? {
+        guard let task = listeningPortTask(port) else {
             return nil
         }
 
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = Pipe()
-
         do {
-            let terminationStatus = try ProcessUtils.runAndWaitForTerminationSync(task, errorDomain: "BrowserLaunchService")
-
-            if terminationStatus == 1 {
-                return true
-            }
-
-            guard terminationStatus == 0 else {
-                return nil
-            }
-
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let output = String(data: data, encoding: .utf8) ?? ""
-            return output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let result = try await ProcessUtils.runAndCapture(task)
+            if result.terminationStatus == 1 && result.standardError.isEmpty { return true }
+            guard result.terminationStatus == 0 else { return nil }
+            return result.standardOutput.isEmpty
         } catch {
             return nil
         }
@@ -164,11 +169,12 @@ final class BrowserLaunchService {
     /// - Parameter startingFrom: 起始端口号
     /// - Returns: 可用的端口号，如果没有找到返回 nil
     /// - Note: 这是一个 nonisolated 方法，可以在后台线程安全调用
-    nonisolated func findAvailablePort(startingFrom: Int = 9222) -> Int? {
+    nonisolated func findAvailablePort(startingFrom: Int = 9222) async -> Int? {
         var port = max(0, startingFrom)
 
         while port < AppConfig.Browser.maxPort {
-            if let available = isPortAvailable(port), available {
+            guard let available = await isPortAvailable(port) else { return nil }
+            if available {
                 return port
             }
             port += 1

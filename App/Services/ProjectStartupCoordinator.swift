@@ -130,9 +130,10 @@ struct ProjectStartupCoordinator {
         )
     }
 
+    nonisolated static let startPhaseMessagePrefixes = [startPhaseMessagePrefix, AppLocalized("terminal.startup.preparing_start_prefix")]
+
     nonisolated static func containsStartPhaseMessage(_ output: String) -> Bool {
-        output.contains(startPhaseMessagePrefix) ||
-            output.contains(AppLocalized("terminal.startup.preparing_start_prefix"))
+        startPhaseMessagePrefixes.contains(where: output.contains)
     }
 
     nonisolated static func event(forControlLine line: String) -> ProjectStartupEvent? {

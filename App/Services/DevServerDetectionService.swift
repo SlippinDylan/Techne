@@ -80,7 +80,7 @@ final class DevServerDetectionService {
     }
 
     func refreshUntilServerDetected(pid: Int32) {
-        guard !servers.contains(where: { $0.id == pid }) else { return }
+        guard !servers.contains(where: { $0.pid == pid }) else { return }
         guard pendingDetectionTasks[pid] == nil else { return }
 
         pendingDetectionTasks[pid] = Task { @MainActor [weak self] in
@@ -93,12 +93,12 @@ final class DevServerDetectionService {
 
             for delay in retryDelays {
                 guard !Task.isCancelled else { return }
-                guard !servers.contains(where: { $0.id == pid }) else { return }
+                guard !servers.contains(where: { $0.pid == pid }) else { return }
 
                 try? await Task.sleep(nanoseconds: delay)
 
                 guard !Task.isCancelled else { return }
-                guard !servers.contains(where: { $0.id == pid }) else { return }
+                guard !servers.contains(where: { $0.pid == pid }) else { return }
 
                 if !isLoading {
                     refresh()
@@ -107,7 +107,7 @@ final class DevServerDetectionService {
                 try? await Task.sleep(nanoseconds: 350_000_000)
 
                 guard !Task.isCancelled else { return }
-                guard !servers.contains(where: { $0.id == pid }) else { return }
+                guard !servers.contains(where: { $0.pid == pid }) else { return }
             }
         }
     }

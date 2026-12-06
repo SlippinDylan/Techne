@@ -61,13 +61,30 @@ class ProcessManager {
         let group = ManagedShellGroup(projectPath: project.path, installDirectory: plan.installDirectory,
                                       managedProjectPaths: managedProjectPaths)
         let task = Task { [weak self] in
+            @Sendable func publish(_ interpreted: StartupOutputInterpreter.Output) {
+                let events = Self.normalizedStartupEvents(from: interpreted.events, visibleOutput: interpreted.visibleOutput)
+                for event in events {
+                    onEvent(event)
+                    if case .phaseStarted(.start) = event, let pid = startupStateTracker.registerStartPhaseReached() {
+                        onEvent(.startCommandStarted(pid: pid))
+                    }
+                }
+                if !interpreted.logMessages.isEmpty {
+                    Task { @MainActor in
+                        for line in interpreted.logMessages { logService.info(line, category: project.name) }
+                    }
+                }
+                if !interpreted.visibleOutput.isEmpty {
+                    onOutputUpdate(project.id, interpreted.visibleOutput)
+                }
+            }
+
             do {
                 for message in plan.messages {
                     logService.info(message, category: project.name)
                     onOutputUpdate(project.id, "\(message)\n")
                 }
 
-                let startMessage = ProjectStartupCoordinator.startPhaseMessage(command: project.startCommand)
                 onOutputUpdate(
                     project.id,
                     AppLocalizedFormat("terminal.process.starting_group", project.startCommand)
@@ -84,78 +101,16 @@ class ProcessManager {
                         }
                     },
                     onOutput: { output in
-                        let cleanOutput = terminalHandler.stripANSICodes(output)
-                        let interpreted = startupOutputInterpreter.consume(cleanOutput)
-                        let events = Self.normalizedStartupEvents(
-                            from: interpreted.events,
-                            visibleOutput: interpreted.visibleOutput
-                        )
+                        publish(startupOutputInterpreter.consume(terminalHandler.stripANSICodes(output)))
+                    }
+                )
+                publish(startupOutputInterpreter.consume(terminalHandler.stripANSICodes(result.finalOutput)))
+                publish(startupOutputInterpreter.flush())
 
-                        events.forEach { event in
-                            onEvent(event)
-                            if case .phaseStarted(.start) = event,
-                               let pid = startupStateTracker.registerStartPhaseReached() {
-                                onEvent(.startCommandStarted(pid: pid))
-                            }
-                        }
-                        Self.forwardVisibleStartupOutput(
-                            interpreted.visibleOutput,
-                            startMessage: startMessage,
-                            projectName: project.name,
-                            onOutputUpdate: {
-                                onOutputUpdate(project.id, $0)
-                            }
-                        )
-                    }
-                )
-
-                let finalInterpreted = startupOutputInterpreter.consume(
-                    terminalHandler.stripANSICodes(result.finalOutput)
-                )
-                let finalEvents = Self.normalizedStartupEvents(
-                    from: finalInterpreted.events,
-                    visibleOutput: finalInterpreted.visibleOutput
-                )
-                finalEvents.forEach { event in
-                    onEvent(event)
-                    if case .phaseStarted(.start) = event,
-                       let pid = startupStateTracker.registerStartPhaseReached() {
-                        onEvent(.startCommandStarted(pid: pid))
-                    }
-                }
-                Self.forwardVisibleStartupOutput(
-                    finalInterpreted.visibleOutput,
-                    startMessage: startMessage,
-                    projectName: project.name,
-                    onOutputUpdate: {
-                        onOutputUpdate(project.id, $0)
-                    }
-                )
-
-                let pendingInterpreted = startupOutputInterpreter.flush()
-                let pendingEvents = Self.normalizedStartupEvents(
-                    from: pendingInterpreted.events,
-                    visibleOutput: pendingInterpreted.visibleOutput
-                )
-                pendingEvents.forEach { event in
-                    onEvent(event)
-                    if case .phaseStarted(.start) = event,
-                       let pid = startupStateTracker.registerStartPhaseReached() {
-                        onEvent(.startCommandStarted(pid: pid))
-                    }
-                }
-                Self.forwardVisibleStartupOutput(
-                    pendingInterpreted.visibleOutput,
-                    startMessage: startMessage,
-                    projectName: project.name,
-                    onOutputUpdate: {
-                        onOutputUpdate(project.id, $0)
-                    }
-                )
-                
                 onOutputUpdate(project.id, AppLocalizedFormat("terminal.process.exited", result.exitCode))
                 onCompletion(.exited(exitCode: result.exitCode))
             } catch {
+                publish(startupOutputInterpreter.flush())
                 logService.error(AppLocalizedFormat("log.process.execution_failed", error.localizedDescription), category: category)
                 onOutputUpdate(project.id, AppLocalizedFormat("terminal.process.start_failed", error.localizedDescription))
                 onCompletion(.executionFailed(description: error.localizedDescription))
@@ -177,32 +132,6 @@ class ProcessManager {
 
     func cancelManagedExecution(for projectID: UUID) {
         managedExecutions[projectID]?.task.cancel()
-    }
-
-    private nonisolated static func forwardVisibleStartupOutput(
-        _ output: String,
-        startMessage: String,
-        projectName: String,
-        onOutputUpdate: (String) -> Void
-    ) {
-        guard !output.isEmpty else { return }
-
-        let keywords = ["error", "warn", "failed", "✓", "✗", "listening", "ready", "started"]
-        let lowercased = output.lowercased()
-        let shouldLog = keywords.contains { lowercased.contains($0) } || output.contains(startMessage)
-        let logMessage = String(output.prefix(500))
-
-        if shouldLog {
-            Self.logVisibleStartupOutput(logMessage, category: projectName)
-        }
-
-        onOutputUpdate(output)
-    }
-
-    private nonisolated static func logVisibleStartupOutput(_ message: String, category: String) {
-        Task { @MainActor in
-            LogService.shared.info(message, category: category)
-        }
     }
 
     private nonisolated static func normalizedStartupEvents(
@@ -271,59 +200,6 @@ class ProcessManager {
         default:
             return discoveredResult
         }
-    }
-}
-
-private final class StartupOutputInterpreter: @unchecked Sendable {
-    private let lock = NSLock()
-    nonisolated(unsafe) private var pendingControlLineBuffer = ""
-
-    nonisolated func consume(_ output: String) -> (events: [ProjectStartupEvent], visibleOutput: String) {
-        guard !output.isEmpty else {
-            return ([], "")
-        }
-
-        lock.lock()
-        defer { lock.unlock() }
-
-        pendingControlLineBuffer += output
-
-        var events: [ProjectStartupEvent] = []
-        var visibleOutput = ""
-        let lines = pendingControlLineBuffer.split(separator: "\n", omittingEmptySubsequences: false)
-        let hasTrailingNewline = pendingControlLineBuffer.hasSuffix("\n")
-        let completeLineCount = hasTrailingNewline ? lines.count : max(lines.count - 1, 0)
-
-        for index in 0..<completeLineCount {
-            let line = String(lines[index])
-            if let event = ProjectStartupCoordinator.event(forControlLine: line) {
-                events.append(event)
-            } else {
-                visibleOutput += line
-                visibleOutput += "\n"
-            }
-        }
-
-        pendingControlLineBuffer = hasTrailingNewline ? "" : String(lines.last ?? "")
-        return (events, visibleOutput)
-    }
-
-    nonisolated func flush() -> (events: [ProjectStartupEvent], visibleOutput: String) {
-        lock.lock()
-        defer {
-            pendingControlLineBuffer = ""
-            lock.unlock()
-        }
-
-        guard !pendingControlLineBuffer.isEmpty else {
-            return ([], "")
-        }
-
-        if let event = ProjectStartupCoordinator.event(forControlLine: pendingControlLineBuffer) {
-            return ([event], "")
-        }
-
-        return ([], pendingControlLineBuffer)
     }
 }
 

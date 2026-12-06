@@ -45,7 +45,7 @@ enum DevServerProjectMatcher {
         var result: [UUID: DevServer] = [:]
         for project in shellProjects {
             guard let matches = byPath[normalize(project.path)] else { continue }
-            result[project.id] = matches.first { $0.id == project.runningProcessPID } ?? matches.first
+            result[project.id] = matches.first { $0.pid == project.runningProcessPID } ?? matches.first
         }
         return result
     }

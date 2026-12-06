@@ -1,5 +1,6 @@
 import Foundation
 import CoreServices
+import libgit2
 
 @MainActor
 final class GitWorkspaceMonitor {
@@ -9,7 +10,7 @@ final class GitWorkspaceMonitor {
 
     init(path: String, onNotify: @escaping @Sendable () -> Void) {
         workspacePath = path
-        events = Events(onNotify: onNotify)
+        events = Events(root: path, onNotify: onNotify)
     }
 
     func start() {
@@ -49,6 +50,51 @@ final class GitWorkspaceMonitor {
         self.stream = nil
     }
 
+    private nonisolated static let rootArtifacts: Set<Substring> = [
+        "dist", ".next", ".vite", ".turbo", ".nuxt", "build", "target", ".cache", ".output"
+    ]
+
+    nonisolated static func shouldNotify(path: String, root: String) -> Bool {
+        shouldNotify(paths: [path], root: root)
+    }
+
+    nonisolated static func shouldNotify(paths: [String], root: String) -> Bool {
+        var candidates = Set<String>()
+        for path in paths {
+            let relative = path.dropFirst(root.count).split(separator: "/")
+            if relative.contains("node_modules") || relative.last == ".DS_Store" { continue }
+            if let git = relative.firstIndex(of: ".git") {
+                let metadata = relative.dropFirst(git + 1)
+                if metadata.isEmpty || metadata.elementsEqual(["HEAD"]) || metadata.elementsEqual(["index"]) { return true }
+                continue
+            }
+            guard let first = relative.first, rootArtifacts.contains(first) else { return true }
+            candidates.insert(relative.joined(separator: "/"))
+        }
+        guard !candidates.isEmpty else { return false }
+
+        // Read the index once per event batch. An ignored directory can contain force-added files.
+        guard git_libgit2_init() >= 0 else { return true }
+        defer { git_libgit2_shutdown() }
+        var repo: OpaquePointer?
+        guard git_repository_open_ext(&repo, root, 0, nil) == 0 else { return true }
+        defer { git_repository_free(repo) }
+        var index: OpaquePointer?
+        guard git_repository_index(&index, repo) == 0 else { return true }
+        defer { git_index_free(index) }
+        guard let workdir = git_repository_workdir(repo) else { return true }
+        let repoRoot = ProjectPath.canonical(String(cString: workdir))
+        let projectRoot = ProjectPath.canonical(root)
+        let base = repoRoot.hasSuffix("/") ? repoRoot : repoRoot + "/"
+        let prefix = projectRoot == repoRoot ? "" : String(projectRoot.dropFirst(base.count)) + "/"
+        return candidates.contains { candidate in
+            let path = prefix + candidate
+            var ignored: Int32 = 0
+            guard git_ignore_path_is_ignored(&ignored, repo, path) == 0, ignored != 0 else { return true }
+            return git_index_find(nil, index, path) == 0 || git_index_find_prefix(nil, index, path + "/") == 0
+        }
+    }
+
     isolated deinit { stop() }
 
     // Only the stream queue accesses the pending notification. The monitor owns this
@@ -59,7 +105,10 @@ final class GitWorkspaceMonitor {
         let excludedPath: String
         var pending: DispatchWorkItem?
 
-        init(onNotify: @escaping @Sendable () -> Void) {
+        let root: String
+
+        init(root: String, onNotify: @escaping @Sendable () -> Void) {
+            self.root = root
             self.onNotify = onNotify
             let bundle = Bundle.main.bundleIdentifier ?? "studio.slippindylan.Techne"
             excludedPath = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
@@ -67,12 +116,8 @@ final class GitWorkspaceMonitor {
         }
 
         func receive(_ paths: [String]) {
-            let ignored = ["/node_modules/", "/dist/", "/.DS_Store", "/.git/objects/", "/.git/hooks/"]
-            guard paths.contains(where: { path in
-                (excludedPath.isEmpty || !path.hasPrefix(excludedPath)) &&
-                    !ignored.contains(where: path.contains) &&
-                    (path.hasSuffix(".git/HEAD") || path.hasSuffix(".git/index") || !path.contains("/.git/"))
-            }) else { return }
+            let relevant = excludedPath.isEmpty ? paths : paths.filter { !$0.hasPrefix(excludedPath) }
+            guard GitWorkspaceMonitor.shouldNotify(paths: relevant, root: root) else { return }
             pending?.cancel()
             let item = DispatchWorkItem(block: onNotify)
             pending = item

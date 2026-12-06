@@ -47,68 +47,19 @@ final class ProcessService: Sendable {
         // -f 搜索完整命令行，确保路径匹配
         task.arguments = ["-f", path]
 
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = Pipe()
-
-        do {
-            try task.run()
-            
-            let status = await withCheckedContinuation { continuation in
-                task.terminationHandler = { p in continuation.resume(returning: p.terminationStatus) }
-            }
-
-            // pgrep 返回 0 表示找到至少一个匹配路径的进程
-            if status == 0 {
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let output = String(data: data, encoding: .utf8) {
-                    let pids = output.trimmingCharacters(in: .whitespacesAndNewlines)
-                        .components(separatedBy: .newlines)
-                        .filter { !$0.isEmpty }
-
-                    for pid in pids {
-                        // 核心加固：必须同时匹配业务关键词 (node/vite/uni) 且排除 App 自身的干扰进程
-                        if await checkProcessMatchesKeywords(pid: pid, keywords: keywords) {
-                            return true
-                        }
-                    }
-                }
-            }
-        } catch { }
-
+        guard let result = try? await ProcessUtils.runAndCapture(task), result.terminationStatus == 0 else { return false }
+        for line in String(decoding: result.standardOutput, as: UTF8.self).split(whereSeparator: \.isNewline) {
+            if let pid = Int32(line), await checkProcessMatchesKeywords(pid: pid, keywords: keywords) { return true }
+        }
         return false
     }
 
-    /// 检查进程是否匹配关键词 (异步版本)
-    nonisolated private func checkProcessMatchesKeywords(pid: String, keywords: [String]) async -> Bool {
-        guard let parsedPID = Int32(pid) else { return false }
-        let task = SystemProcessInspector.makeCommandLineTask(pid: parsedPID)
-
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = Pipe()
-
-        do {
-            try task.run()
-            let status = await withCheckedContinuation { continuation in
-                task.terminationHandler = { p in continuation.resume(returning: p.terminationStatus) }
-            }
-
-            guard status == 0 else { return false }
-
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            if let command = String(data: data, encoding: .utf8) {
-                let trimmedCommand = command.trimmingCharacters(in: .whitespacesAndNewlines)
-
-                // 排除列表：防止误杀工具类进程
-                let excludePatterns = ["/usr/bin/pkill", "/usr/bin/pgrep", "/bin/kill", "rm -rf", "/bin/ps", "grep", "awk"]
-                if excludePatterns.contains(where: { trimmedCommand.contains($0) }) { return false }
-
-                // 逻辑：命令中必须包含指定的开发环境关键词 (如 node, vite, pnpm 等)
-                return keywords.contains { trimmedCommand.contains($0) }
-            }
-        } catch { }
-        return false
+    nonisolated private func checkProcessMatchesKeywords(pid: Int32, keywords: [String]) async -> Bool {
+        let task = SystemProcessInspector.makeCommandLineTask(pid: pid)
+        guard let result = try? await ProcessUtils.runAndCapture(task), result.terminationStatus == 0 else { return false }
+        let command = String(decoding: result.standardOutput, as: UTF8.self)
+        let excluded = ["/usr/bin/pkill", "/usr/bin/pgrep", "/bin/kill", "rm -rf", "/bin/ps", "grep", "awk"]
+        return !excluded.contains(where: command.contains) && keywords.contains(where: command.contains)
     }
 
     func stopProjectProcesses(for project: Project, managedProjectPaths: [String]) async -> Result<Void, ProjectServiceError> {

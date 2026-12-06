@@ -9,10 +9,12 @@ import AppKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let relaunchController: ApplicationRelaunchController
+    private let flushLogs: () -> Void
     private let reopenApplication: () -> Void
     private var statusItemController: StatusItemController?
 
     override init() {
+        flushLogs = { LogService.shared.flush() }
         relaunchController = .shared
         reopenApplication = Self.reopenCurrentApplication
         super.init()
@@ -20,8 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     init(
         relaunchController: ApplicationRelaunchController,
+        flushLogs: @escaping () -> Void = { LogService.shared.flush() },
         reopenApplication: @escaping () -> Void
     ) {
+        self.flushLogs = flushLogs
         self.relaunchController = relaunchController
         self.reopenApplication = reopenApplication
         super.init()
@@ -53,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        flushLogs()
         guard relaunchController.consumeRelaunchRequest() else {
             return
         }

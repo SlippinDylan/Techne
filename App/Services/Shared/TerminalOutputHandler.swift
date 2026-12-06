@@ -22,38 +22,4 @@ final class TerminalOutputHandler: Sendable {
         let range = NSRange(text.startIndex..., in: text)
         return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "")
     }
-
-    /// 限制输出长度
-    nonisolated func limitOutput(_ output: String, maxLength: Int = AppConfig.Process.terminalOutputLimit) -> String {
-        guard output.count > maxLength else { return output }
-
-        let startIndex = output.index(
-            output.endIndex,
-            offsetBy: -maxLength
-        )
-        return String(output[startIndex...])
-    }
-
-    /// 设置管道输出处理器
-    nonisolated func setupOutputHandler(
-        for pipe: Pipe,
-        onOutput: @escaping @Sendable (String) -> Void
-    ) {
-        pipe.fileHandleForReading.readabilityHandler = { [weak self] fileHandle in
-            let data = fileHandle.availableData
-            guard data.count > 0,
-                  let output = String(data: data, encoding: .utf8) else {
-                return
-            }
-
-            let cleanOutput = self?.stripANSICodes(output) ?? output
-            onOutput(cleanOutput)
-        }
-    }
-
-    /// 清理管道处理器
-    nonisolated func cleanupHandlers(outputPipe: Pipe, errorPipe: Pipe) {
-        outputPipe.fileHandleForReading.readabilityHandler = nil
-        errorPipe.fileHandleForReading.readabilityHandler = nil
-    }
 }

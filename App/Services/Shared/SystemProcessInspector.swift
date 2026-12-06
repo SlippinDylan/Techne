@@ -70,7 +70,7 @@ enum SystemProcessInspector {
 
         let task = Process()
         task.executableURL = lsofExecutableURL
-        task.arguments = ["-i", ":\(port)", "-sTCP:LISTEN"]
+        task.arguments = ["-i", ":\(port)", "-sTCP:LISTEN", "-n", "-P"]
         return task
     }
 

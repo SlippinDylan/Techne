@@ -64,25 +64,74 @@ struct BrowserLaunchPlanTests {
     }
 }
 
-struct BrowserLaunchServiceTests {
-    @MainActor
-    @Test
-    func findAvailablePortReturnsStartingPortWhenItIsFree() throws {
-        let port = try Self.makeUnusedTCPPort()
-        let service = BrowserLaunchService()
-
-        #expect(service.findAvailablePort(startingFrom: port) == port)
+struct BrowserPortProbeTests {
+    @Test @MainActor
+    func concurrentLaunchesReservePortsBeforeProbingAndHandThemToLiveRecords() async throws {
+        let session = PreviewPersistenceSession()
+        let store = BrowserInstanceStore(rootDirectoryURL: session.persistenceRoot.directoryURL)
+        let firstProbe = AsyncStream<Void>.makeStream()
+        let release = store.rootDirectoryURL.appending(path: "release")
+        let base = AppConfig.Browser.defaultDebugPort
+        let service = BrowserLaunchService(instanceStore: store, openApplication: { _ in getpid() },
+                                           listeningPortTask: { port in
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/bin/sh")
+            if port == base {
+                firstProbe.continuation.yield()
+                task.arguments = ["-c", #"i=0; while [ ! -f "$1" ] && [ "$i" -lt 100 ]; do sleep .02; i=$((i+1)); done; exit 1"#, "probe", release.path]
+            } else { task.arguments = ["-c", "exit 1"] }
+            return task
+        })
+        let browser = Browser(type: .chrome, appURL: URL(fileURLWithPath: "/test/browser"), isDefault: false)
+        func request(_ name: String) -> BrowserLaunchRequest { .manual(browser: browser, url: nil, launchSource: name) }
+        let first = Task { try await service.launchBrowser(request("first")).get() }
+        for await _ in firstProbe.stream { break }
+        _ = try await service.launchBrowser(request("second")).get()
+        #expect(try store.loadTrackedInstances().map(\.debugPort) == [base + 1])
+        try Data().write(to: release)
+        _ = try await first.value
+        _ = try await service.launchBrowser(request("third")).get()
+        #expect(try Set(store.loadTrackedInstances().compactMap(\.debugPort)) == [base, base + 1, base + 2])
     }
 
     @MainActor
     @Test
-    func isPortAvailableReturnsFalseForListeningPort() throws {
+    func asyncProbeDistinguishesOccupiedFreeAndUnavailablePorts() async {
+        let service = BrowserLaunchService(listeningPortTask: { port in
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/bin/sh")
+            switch port {
+            case 9222: task.arguments = ["-c", "echo LISTEN"]
+            case 9223: task.arguments = ["-c", "exit 1"]
+            default: task.arguments = ["-c", "echo unavailable >&2; exit 1"]
+            }
+            return task
+        })
+        #expect(await service.findAvailablePort(startingFrom: 9222) == 9223)
+        #expect(await service.isPortAvailable(9224) == nil)
+        #expect(await service.findAvailablePort(startingFrom: 9224) == nil)
+    }
+}
+
+struct BrowserLaunchServiceTests {
+    @MainActor
+    @Test
+    func findAvailablePortReturnsStartingPortWhenItIsFree() async throws {
+        let port = try Self.makeUnusedTCPPort()
+        let service = BrowserLaunchService()
+
+        #expect(await service.findAvailablePort(startingFrom: port) == port)
+    }
+
+    @MainActor
+    @Test
+    func isPortAvailableReturnsFalseForListeningPort() async throws {
         let listener = try TCPTestListener()
         defer { listener.close() }
 
         let service = BrowserLaunchService()
 
-        #expect(service.isPortAvailable(listener.port) == false)
+        #expect(await service.isPortAvailable(listener.port) == false)
     }
 
     private static func makeUnusedTCPPort() throws -> Int {

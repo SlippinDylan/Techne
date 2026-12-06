@@ -73,7 +73,7 @@ struct DevServerProjectMatcherTests {
             ) == nil
         }
 
-        #expect(unmanaged.map(\.id) == [22724])
+        #expect(unmanaged.map(\.pid) == [22724])
     }
 
     @Test
@@ -89,8 +89,8 @@ struct DevServerProjectMatcherTests {
             makeServer(id: 3003, path: nested.path, port: 3003)
         ]
         let related = DevServerProjectMatcher.relatedServers(servers, projects: [shell, native, nested])
-        #expect(related[shell.id]?.id == 3002)
-        #expect(related[nested.id]?.id == 3003)
+        #expect(related[shell.id]?.pid == 3002)
+        #expect(related[nested.id]?.pid == 3003)
         #expect(related[native.id] == nil)
     }
 
@@ -113,7 +113,7 @@ struct DevServerProjectMatcherTests {
 
     private func makeServer(id: Int32, path: String, port: Int) -> DevServer {
         DevServer(
-            id: id,
+            pid: id,
             processName: "node",
             port: port,
             projectPath: path,

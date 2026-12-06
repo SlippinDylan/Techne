@@ -45,7 +45,7 @@ struct BrowserInstanceStore: Sendable {
         )
     }
 
-    nonisolated func loadTrackedInstances() throws -> [BrowserInstanceRecord] {
+    nonisolated func loadTrackedInstances(cleanupStale: Bool = true) throws -> [BrowserInstanceRecord] {
         try ensureBaseDirectories()
 
         let pidFiles = try FileManager.default.contentsOfDirectory(
@@ -63,6 +63,7 @@ struct BrowserInstanceStore: Sendable {
 
             guard let pidString = try? String(contentsOf: pidFileURL, encoding: .utf8),
                   let pid = Int32(pidString.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                guard cleanupStale else { continue }
                 try? removeTrackedInstance(
                     named: instanceName,
                     profileDirectoryPath: readProfileDirectoryPathIfPresent(for: instanceName) ?? ""
@@ -71,6 +72,7 @@ struct BrowserInstanceStore: Sendable {
             }
 
             guard isProcessRunning(pid: pid) else {
+                guard cleanupStale else { continue }
                 let staleProfileDirectoryPath = readProfileDirectoryPathIfPresent(for: instanceName)
                 try? removeTrackedInstance(
                     named: instanceName,
@@ -82,6 +84,7 @@ struct BrowserInstanceStore: Sendable {
             do {
                 records.append(try loadTrackedInstance(named: instanceName, pid: pid))
             } catch {
+                guard cleanupStale else { continue }
                 try? removeTrackedInstance(
                     named: instanceName,
                     profileDirectoryPath: readProfileDirectoryPathIfPresent(for: instanceName) ?? ""

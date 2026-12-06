@@ -501,7 +501,7 @@ struct ProcessServiceProjectScopeTests {
         let portTask = SystemProcessInspector.makeListeningPortTask(port: 3000)
 
         #expect(scanTask?.arguments == ["-iTCP", "-sTCP:LISTEN", "-n", "-P"])
-        #expect(portTask?.arguments == ["-i", ":3000", "-sTCP:LISTEN"])
+        #expect(portTask?.arguments == ["-i", ":3000", "-sTCP:LISTEN", "-n", "-P"])
     }
 }
 

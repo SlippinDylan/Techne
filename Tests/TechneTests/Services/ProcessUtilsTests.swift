@@ -33,24 +33,24 @@ struct ProcessUtilsTests {
     }
 
     @Test
-    func runAndWaitForTerminationSyncReturnsProcessExitStatus() throws {
+    func runAndWaitForTerminationReturnsProcessExitStatus() async throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", "exit 7"]
 
-        let status = try ProcessUtils.runAndWaitForTerminationSync(process)
+        let status = try await ProcessUtils.runAndWaitForTermination(process)
 
         #expect(status == 7)
     }
 
     @Test
-    func runAndWaitForTerminationSyncThrowsWhenProcessCannotLaunch() {
+    func runAndWaitForTerminationThrowsWhenProcessCannotLaunch() async {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/path/that/does/not/exist")
 
         do {
-            _ = try ProcessUtils.runAndWaitForTerminationSync(process, errorDomain: "ProcessUtilsTests")
-            Issue.record("expected runAndWaitForTerminationSync to throw launch error")
+            _ = try await ProcessUtils.runAndWaitForTermination(process)
+            Issue.record("expected runAndWaitForTermination to throw launch error")
         } catch {
             #expect(true)
         }

@@ -99,11 +99,28 @@ final class PersistenceService<T: Codable & Identifiable> {
 
     func save(_ items: [T]) -> Result<Void, ProjectServiceError> {
         if let loadError { return .failure(loadError) }
+        return Self.write(items, to: storageURL)
+    }
+
+    nonisolated static func write(_ items: [T], to storageURL: URL) -> Result<Void, ProjectServiceError> {
         do {
             try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
             encoder.outputFormatting = .prettyPrinted
             let data = try encoder.encode(items)
+            // Foundation can expose a zero-byte destination during its first atomic write.
+            // Publish a completed sibling by rename so concurrent readers never decode that placeholder.
+            if !FileManager.default.fileExists(atPath: storageURL.path) {
+                let staged = storageURL.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).tmp")
+                defer { try? FileManager.default.removeItem(at: staged) }
+                try data.write(to: staged, options: .atomic)
+                do {
+                    try FileManager.default.moveItem(at: staged, to: storageURL)
+                    return .success(())
+                } catch let error as CocoaError where error.code == .fileWriteFileExists {
+                    // A concurrent first save won publication. Replace it using the usual atomic path.
+                }
+            }
             try data.write(to: storageURL, options: .atomic)
             return .success(())
         } catch {

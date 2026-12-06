@@ -7,8 +7,6 @@ struct StructuredLogTableView: NSViewRepresentable {
 
     private enum Layout {
         static let minimumRowHeight: CGFloat = 24
-        static let horizontalPadding: CGFloat = 8
-        static let verticalPadding: CGFloat = 2
         static let rowSpacing: CGFloat = 2
         static let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
     }
@@ -21,9 +19,8 @@ struct StructuredLogTableView: NSViewRepresentable {
         let scrollView = makeScrollView()
         let tableView = makeTableView(delegate: context.coordinator)
         context.coordinator.tableView = tableView
-        context.coordinator.logs = logs
         scrollView.documentView = tableView
-        applySelection(on: tableView)
+        context.coordinator.update(tableView, logs: logs, selection: $selection)
         return scrollView
     }
 
@@ -33,9 +30,7 @@ struct StructuredLogTableView: NSViewRepresentable {
         }
 
         context.coordinator.tableView = tableView
-        context.coordinator.logs = logs
-        tableView.reloadData()
-        applySelection(on: tableView)
+        context.coordinator.update(tableView, logs: logs, selection: $selection)
     }
 
     private func makeScrollView() -> NSScrollView {
@@ -53,8 +48,8 @@ struct StructuredLogTableView: NSViewRepresentable {
         return scrollView
     }
 
-    private func makeTableView(delegate: Coordinator) -> StructuredLogNSTableView {
-        let tableView = StructuredLogNSTableView(frame: .zero)
+    private func makeTableView(delegate: Coordinator) -> NSTableView {
+        let tableView = NSTableView(frame: .zero)
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("log-line"))
         column.resizingMask = .autoresizingMask
         column.width = 600
@@ -71,39 +66,44 @@ struct StructuredLogTableView: NSViewRepresentable {
         tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         tableView.delegate = delegate
         tableView.dataSource = delegate
-        tableView.onWidthDidChange = { [weak tableView] in
-            guard let tableView else {
-                return
-            }
-
-            tableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<tableView.numberOfRows))
-        }
+        tableView.usesAutomaticRowHeights = true
         return tableView
     }
 
-    private func applySelection(on tableView: NSTableView) {
-        let selectedIndexes = IndexSet(
-            logs.enumerated().compactMap { index, log in
-                selection.contains(log.id) ? index : nil
-            }
-        )
+    struct Rows {
+        private(set) var logs: [LogEntry] = []
+        private(set) var formattedLines: [UUID: String] = [:]
 
-        if tableView.selectedRowIndexes != selectedIndexes {
-            tableView.selectRowIndexes(selectedIndexes, byExtendingSelection: false)
+        mutating func update(_ incoming: [LogEntry]) -> Bool {
+            guard !logs.elementsEqual(incoming, by: { $0.id == $1.id }) else { return false }
+            formattedLines = Dictionary(uniqueKeysWithValues: incoming.map { ($0.id, formattedLines[$0.id] ?? $0.formattedLine) })
+            logs = incoming
+            return true
         }
     }
 
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         @Binding private var selection: Set<UUID>
         fileprivate weak var tableView: NSTableView?
-        fileprivate var logs: [LogEntry] = []
+        private var rows = Rows()
 
         init(selection: Binding<Set<UUID>>) {
             self._selection = selection
         }
 
+        private var isApplyingSelection = false
+
+        func update(_ table: NSTableView, logs incoming: [LogEntry], selection binding: Binding<Set<UUID>>) {
+            _selection = binding
+            isApplyingSelection = true
+            defer { isApplyingSelection = false }
+            if rows.update(incoming) { table.reloadData() }
+            let indexes = IndexSet(rows.logs.indices.filter { selection.contains(rows.logs[$0].id) })
+            if indexes != table.selectedRowIndexes { table.selectRowIndexes(indexes, byExtendingSelection: false) }
+        }
+
         func numberOfRows(in tableView: NSTableView) -> Int {
-            logs.count
+            rows.logs.count
         }
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -126,6 +126,7 @@ struct StructuredLogTableView: NSViewRepresentable {
                 view.textField = textField
                 view.addSubview(textField)
                 NSLayoutConstraint.activate([
+                    view.heightAnchor.constraint(greaterThanOrEqualToConstant: Layout.minimumRowHeight),
                     textField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
                     textField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
                     textField.topAnchor.constraint(equalTo: view.topAnchor, constant: 2),
@@ -134,41 +135,27 @@ struct StructuredLogTableView: NSViewRepresentable {
                 cellView = view
             }
 
-            let log = logs[row]
-            cellView.textField?.stringValue = log.formattedLine
+            let log = rows.logs[row]
+            cellView.textField?.stringValue = rows.formattedLines[log.id] ?? ""
             cellView.textField?.font = Layout.font
             cellView.textField?.textColor = color(for: log.level)
             return cellView
         }
 
-        func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-            guard logs.indices.contains(row) else {
-                return Layout.minimumRowHeight
-            }
-
-            let availableWidth = max(contentWidth(for: tableView) - (Layout.horizontalPadding * 2), 1)
-            let boundingRect = (logs[row].formattedLine as NSString).boundingRect(
-                with: NSSize(width: availableWidth, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: Layout.font]
-            )
-
-            return max(Layout.minimumRowHeight, ceil(boundingRect.height) + (Layout.verticalPadding * 2))
-        }
-
         func tableViewSelectionDidChange(_ notification: Notification) {
-            guard let tableView else {
+            guard !isApplyingSelection, let tableView else {
                 return
             }
 
-            selection = Set(
+            let selectedIDs = Set<UUID>(
                 tableView.selectedRowIndexes.compactMap { index in
-                    guard logs.indices.contains(index) else {
+                    guard rows.logs.indices.contains(index) else {
                         return nil
                     }
-                    return logs[index].id
+                    return rows.logs[index].id
                 }
             )
+            if selection != selectedIDs { selection = selectedIDs }
         }
 
         private func color(for level: LogLevel) -> NSColor {
@@ -183,31 +170,5 @@ struct StructuredLogTableView: NSViewRepresentable {
                 return .systemRed
             }
         }
-
-        private func contentWidth(for tableView: NSTableView) -> CGFloat {
-            if let columnWidth = tableView.tableColumns.first?.width {
-                return columnWidth
-            }
-
-            return tableView.bounds.width
-        }
-    }
-}
-
-private final class StructuredLogNSTableView: NSTableView {
-    var onWidthDidChange: (() -> Void)?
-
-    private var lastMeasuredWidth: CGFloat = 0
-
-    override func layout() {
-        super.layout()
-
-        let currentWidth = bounds.width
-        guard abs(currentWidth - lastMeasuredWidth) > 0.5 else {
-            return
-        }
-
-        lastMeasuredWidth = currentWidth
-        onWidthDidChange?()
     }
 }
