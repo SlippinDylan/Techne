@@ -36,24 +36,21 @@ final class ApplicationQuitCoordinator {
     }
 
     func requestQuit() {
-        guard isQuitting == false else {
-            return
+        Task {
+            if await prepareForTermination() { terminateApplication() }
         }
-        guard let shutdownHandler else {
-            terminateApplication()
-            return
-        }
+    }
 
+    func prepareForTermination() async -> Bool {
+        guard !isQuitting else { return false }
         isQuitting = true
-        Task { @MainActor in
-            let failures = await shutdownHandler()
-            if failures.isEmpty {
-                terminateApplication()
-            } else {
-                presentFailures(failures)
-                isQuitting = false
-            }
+        let failures = await shutdownHandler?() ?? []
+        guard failures.isEmpty else {
+            isQuitting = false
+            presentFailures(failures)
+            return false
         }
+        return true
     }
 
     private static func present(_ failures: [ProjectShutdownFailure]) {

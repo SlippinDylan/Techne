@@ -6,14 +6,30 @@ import Testing
 @MainActor
 struct ApplicationRelaunchControllerTests {
     @Test
-    func requestsOneTerminationAndConsumesTheRequestOnce() {
-        var terminationCount = 0
-        let controller = ApplicationRelaunchController {
-            terminationCount += 1
-        }
+    func shutdownFailureCancelsRelaunchAndAllowsRetry() async {
+        var failuresPresented = 0
+        var terminations = 0
+        let quit = ApplicationQuitCoordinator(presentFailures: { failuresPresented += $0.count })
+        quit.registerShutdownHandler { [.init(projectName: "web", message: "busy")] }
+        let controller = ApplicationRelaunchController(prepareForTermination: quit.prepareForTermination,
+                                                      terminateApplication: { terminations += 1 })
+        #expect(await controller.requestRelaunch() == false)
+        #expect(!controller.consumeRelaunchRequest())
+        #expect(failuresPresented == 1 && terminations == 0)
+        quit.registerShutdownHandler { [] }
+        #expect(await controller.requestRelaunch())
+        #expect(terminations == 1)
+    }
 
-        #expect(controller.requestRelaunch())
-        #expect(controller.requestRelaunch() == false)
+    @Test
+    func requestsOneTerminationAndConsumesTheRequestOnce() async {
+        var terminationCount = 0
+        let controller = ApplicationRelaunchController(prepareForTermination: { true }, terminateApplication: {
+            terminationCount += 1
+        })
+
+        #expect(await controller.requestRelaunch())
+        #expect(await controller.requestRelaunch() == false)
         #expect(terminationCount == 1)
         #expect(controller.consumeRelaunchRequest())
         #expect(controller.consumeRelaunchRequest() == false)
@@ -22,7 +38,7 @@ struct ApplicationRelaunchControllerTests {
     @Test
     func ordinaryTerminationDoesNotOpenAnotherApplicationInstance() {
         var reopenCount = 0
-        let controller = ApplicationRelaunchController(terminateApplication: { })
+        let controller = ApplicationRelaunchController(prepareForTermination: { true }, terminateApplication: { })
         let delegate = AppDelegate(
             relaunchController: controller,
             reopenApplication: { reopenCount += 1 }
@@ -34,15 +50,15 @@ struct ApplicationRelaunchControllerTests {
     }
 
     @Test
-    func requestedRelaunchOpensOneReplacementApplicationInstance() {
+    func requestedRelaunchOpensOneReplacementApplicationInstance() async {
         var reopenCount = 0
-        let controller = ApplicationRelaunchController(terminateApplication: { })
+        let controller = ApplicationRelaunchController(prepareForTermination: { true }, terminateApplication: { })
         let delegate = AppDelegate(
             relaunchController: controller,
             reopenApplication: { reopenCount += 1 }
         )
 
-        #expect(controller.requestRelaunch())
+        #expect(await controller.requestRelaunch())
         delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
         delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
 
