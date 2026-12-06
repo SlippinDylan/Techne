@@ -237,6 +237,7 @@ struct ProjectCard: View {
                     branchPickerViewModel.open()
                 }
             )
+            .disabled(isTransitioning)
             .popover(isPresented: $showingBranchPicker, arrowEdge: .top) {
                 BranchPickerPopover(
                     viewModel: branchPickerViewModel,
@@ -483,7 +484,7 @@ struct ProjectCard: View {
     }
 
     private var isTransitioning: Bool {
-        project.transitionState != .idle
+        project.transitionState != .idle || projectService.projectsWithPendingOperations.contains(project.id)
     }
 
     private var commandDetails: ProjectCommandDetails {

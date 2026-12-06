@@ -223,6 +223,7 @@ struct ProjectCommandSnapshotResolver {
         legacyConfig: CommandConfig? = nil,
         fileManager: FileManager = .default
     ) -> Project {
+        guard !project.missingSnapshotFields.isEmpty || (project.hasLegacyConfigModes && legacyConfig != nil) else { return project }
         let snapshot = resolvedSnapshot(
             for: project.type,
             path: project.path,
@@ -537,21 +538,9 @@ struct ProjectCommandSnapshotResolver {
         }
 
         let rootURL = URL(fileURLWithPath: path)
-        let knownFiles: [(String, ProjectPackageManager)] = [
-            ("pnpm-lock.yaml", .pnpm),
-            ("package-lock.json", .npm),
-            ("yarn.lock", .yarn),
-            ("bun.lock", .bun),
-            ("bun.lockb", .bun)
-        ]
-
-        for (filename, packageManager) in knownFiles {
-            if fileManager.fileExists(atPath: rootURL.appendingPathComponent(filename).path) {
-                return packageManager
-            }
-        }
-
-        return defaultPackageManager
+        return ProjectPackageManager.fromLockfile {
+            fileManager.fileExists(atPath: rootURL.appendingPathComponent($0).path)
+        } ?? defaultPackageManager
     }
 
     private static func loadManifest(at path: String) -> PackageManifest? {
@@ -591,11 +580,23 @@ struct ProjectCommandSnapshotResolver {
     }
 }
 
-private enum ProjectPackageManager: String, Sendable {
+nonisolated enum ProjectPackageManager: String, Sendable {
     case pnpm
     case npm
     case yarn
     case bun
+
+    static func fromLockfile(_ contains: (String) -> Bool) -> ProjectPackageManager? {
+        let knownFiles: [(String, ProjectPackageManager)] = [
+            ("pnpm-lock.yaml", .pnpm),
+            ("package-lock.json", .npm),
+            ("yarn.lock", .yarn),
+            ("bun.lock", .bun),
+            ("bun.lockb", .bun)
+        ]
+
+        return knownFiles.first { contains($0.0) }?.1
+    }
 
     var installCommand: String {
         switch self {
@@ -624,7 +625,7 @@ private enum ProjectPackageManager: String, Sendable {
     }
 }
 
-private struct PackageManifest: Decodable, Sendable {
+nonisolated struct PackageManifest: Decodable, Sendable {
     let packageManager: String?
     let scripts: [String: String]?
     let dependencies: [String: String]?
@@ -699,13 +700,19 @@ struct ProjectPersistenceMigration {
         ProjectPath.canonical(path)
     }
 
-    private static func projectsChanged(from original: [Project], to normalized: [Project]) -> Bool {
+    static func projectsChanged(from original: [Project], to normalized: [Project]) -> Bool {
         guard original.count == normalized.count else {
             return true
         }
 
         return zip(original, normalized).contains { lhs, rhs in
             lhs.id != rhs.id ||
+            lhs.name != rhs.name ||
+            lhs.missingSnapshotFields != rhs.missingSnapshotFields ||
+            lhs.currentBranch != rhs.currentBranch ||
+            lhs.type != rhs.type ||
+            lhs.addedDate != rhs.addedDate ||
+            lhs.installStrategy != rhs.installStrategy ||
             lhs.path != rhs.path ||
             lhs.startCommand != rhs.startCommand ||
             lhs.buildCommand != rhs.buildCommand ||
@@ -722,7 +729,7 @@ struct ProjectPersistenceMigration {
         }
     }
 
-    private static func configsChanged(from original: [CommandConfig], to normalized: [CommandConfig]) -> Bool {
+    static func configsChanged(from original: [CommandConfig], to normalized: [CommandConfig]) -> Bool {
         guard original.count == normalized.count else {
             return true
         }

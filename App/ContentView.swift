@@ -325,8 +325,7 @@ struct SettingsContentView: View {
                 do {
                     try BackupService.mergeImport(
                         from: url,
-                        projectService: projectService,
-                        commandConfigService: commandConfigService
+                        projectService: projectService
                     )
                 } catch {
                     backupAlert = .init(title: AppLocalized("备份导入失败"), message: error.localizedDescription)
@@ -345,7 +344,7 @@ struct SettingsContentView: View {
         .alert("语言更改将在重新启动后生效", isPresented: $showingLanguageRelaunchConfirmation) {
             Button("稍后", role: .cancel) {}
             Button("重新启动") {
-                ApplicationRelaunchController.shared.requestRelaunch()
+                Task { await ApplicationRelaunchController.shared.requestRelaunch() }
             }
         } message: {
             Text("Techne 将在重新启动后使用所选语言。")

@@ -10,7 +10,8 @@ import SwiftUI
 struct CommandConfigEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     let config: CommandConfig?
-    let onSave: (CommandConfig) -> Void
+    let onSave: (CommandConfig) -> Result<Void, ProjectServiceError>
+    @State private var saveError: String?
 
     @State private var name: String
     @State private var projectType: ProjectType
@@ -21,7 +22,7 @@ struct CommandConfigEditSheet: View {
     @State private var installCommand: String
     @State private var stopCommand: String
 
-    init(config: CommandConfig?, onSave: @escaping (CommandConfig) -> Void) {
+    init(config: CommandConfig?, onSave: @escaping (CommandConfig) -> Result<Void, ProjectServiceError>) {
         self.config = config
         self.onSave = onSave
 
@@ -41,6 +42,7 @@ struct CommandConfigEditSheet: View {
             Divider()
             contentView
             Divider()
+            if let saveError { Label(saveError, systemImage: "exclamationmark.triangle").textSelection(.enabled) }
             footerView
         }
         .frame(width: 600, height: 700)
@@ -214,10 +216,13 @@ struct CommandConfigEditSheet: View {
             installCommand: installCommand,
             stopCommand: stopCommand
         )
-        onSave(newConfig)
+        switch onSave(newConfig) {
+        case .success: dismiss()
+        case .failure(let error): saveError = error.localizedDescription
+        }
     }
 }
 
 #Preview {
-    CommandConfigEditSheet(config: nil, onSave: { _ in })
+    CommandConfigEditSheet(config: nil, onSave: { _ in .success(()) })
 }

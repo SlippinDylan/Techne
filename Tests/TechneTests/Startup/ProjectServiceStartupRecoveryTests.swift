@@ -6,6 +6,50 @@ import Testing
 struct ProjectServiceStartupRecoveryTests {
     @Test
     @MainActor
+    func deletingProjectDuringReplaceDoesNotStartItsNeighbor() async {
+        let session = PreviewPersistenceSession()
+        let scanning = AsyncStream<Void>.makeStream()
+        let resume = AsyncStream<Void>.makeStream()
+        let processService = ProcessService(runtime: .init(
+            processSnapshots: {
+                scanning.continuation.yield()
+                for await _ in resume.stream { break }
+                return []
+            },
+            processSnapshotForPID: { _ in nil }, processIDsInGroup: { _ in [] }, processGroupID: { _ in -1 },
+            sendSignalToProcessGroup: { _, _ in }, sendSignalToProcess: { _, _ in },
+            isProcessRunning: { _ in false }, sleep: { _ in }
+        ))
+        let service = makeProjectService(persistenceRoot: session.persistenceRoot.directoryURL, processService: processService)
+        let target = Project(name: "target", path: "/work/target", type: .devServer)
+        let neighbor = Project(name: "neighbor", path: "/work/neighbor", type: .devServer)
+        service.projects = [target, neighbor]
+        let replacing = Task { await service.replaceAndStartServer(for: target) }
+        for await _ in scanning.stream { break }
+        service.removeProject(target)
+        resume.continuation.yield()
+        guard case .failure(.pathNotFound) = await replacing.value else { Issue.record("Expected deletion to abort the start"); return }
+        #expect(service.projects.map(\.id) == [neighbor.id])
+        #expect(service.projects[0].transitionState == .idle && service.projects[0].terminalOutput.isEmpty)
+    }
+
+    @Test
+    @MainActor
+    func rejectedDuplicateStartKeepsOriginalCompletionHandler() async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot.directoryURL
+        let service = makeProjectService(persistenceRoot: root)
+        let project = Project(name: "test", path: root.path, type: .devServer,
+                              startCommand: "sleep 0.2 && exit 3", installStrategy: .never)
+        service.projects = [project]
+        try await service.startServer(for: project).get()
+        guard case .failure = await service.startServer(for: project) else { Issue.record("Expected the duplicate to fail"); return }
+        #expect(await waitUntil(timeout: .seconds(3)) { service.projects[0].transitionState == .idle })
+        #expect(!service.projects[0].isRunning)
+    }
+
+    @Test
+    @MainActor
     func stoppingDevServerPreservesManagedBrowsers() async throws {
         let isolatedPersistenceRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: isolatedPersistenceRoot, withIntermediateDirectories: true)
@@ -162,7 +206,7 @@ struct ProjectServiceStartupRecoveryTests {
         )
         service.projects = [project]
 
-        let result = service.startServer(for: project)
+        let result = await service.startServer(for: project)
 
         guard case .success = result else {
             Issue.record("expected async startup to begin")
@@ -213,12 +257,12 @@ struct ProjectServiceStartupRecoveryTests {
         )
         service.projects = [project]
 
-        _ = service.startServer(for: project)
+        _ = await service.startServer(for: project)
 
         let persisted = await waitUntil(timeout: .seconds(3)) {
             service.projects[0].preparedDependencyFingerprint != nil
         }
-        let storedProjects = PersistenceService<Project>(
+        let storedProjects = try PersistenceService<Project>(
             filename: "projects.json",
             root: .custom(isolatedPersistenceRoot)
         ).load()
@@ -255,7 +299,7 @@ struct ProjectServiceStartupRecoveryTests {
         )
         service.projects = [project]
 
-        let result = service.startServer(for: project)
+        let result = await service.startServer(for: project)
 
         guard case .success = result else {
             Issue.record("expected async startup to begin")
@@ -304,7 +348,7 @@ struct ProjectServiceStartupRecoveryTests {
         let recorder = NotificationRecorder(name: .devServerProcessStarted)
         defer { recorder.stop() }
 
-        let result = service.startServer(for: project)
+        let result = await service.startServer(for: project)
 
         guard case .success = result else {
             Issue.record("expected async startup to begin")
@@ -653,7 +697,7 @@ struct ProjectServiceStartupRecoveryTests {
         let processService = ProcessService(
             runtime: .init(
                 processSnapshots: { snapshots },
-                processSnapshotForPID: { _ in nil },
+                processSnapshotForPID: { pid in snapshots.first { $0.pid == pid } },
                 processIDsInGroup: { groupID in [groupID] },
                 processGroupID: recorder.processGroupID(for:),
                 sendSignalToProcessGroup: recorder.sendGroupSignal(groupID:signal:),
@@ -728,7 +772,7 @@ struct ProjectServiceStartupRecoveryTests {
         service.projects = [project]
 
         let failures = await service.shutdownAllProjects()
-        let result = service.startServer(for: project)
+        let result = await service.startServer(for: project)
 
         #expect(failures.isEmpty)
         #expect(service.isShuttingDown)

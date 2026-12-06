@@ -25,7 +25,7 @@ struct ProjectRuntimeProcessMatcherTests {
             )
         ]
 
-        let match = ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots)
+        let match = ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots, managedProjectPaths: [project.path])
 
         #expect(match == ProjectRuntimeProcessMatch(
             representativePID: 7911,
@@ -50,7 +50,7 @@ struct ProjectRuntimeProcessMatcherTests {
             )
         ]
 
-        #expect(ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots) == nil)
+        #expect(ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots, managedProjectPaths: [project.path]) == nil)
     }
 
     @Test
@@ -70,7 +70,7 @@ struct ProjectRuntimeProcessMatcherTests {
             )
         ]
 
-        #expect(ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots) == nil)
+        #expect(ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots, managedProjectPaths: [project.path]) == nil)
     }
 
     @Test
@@ -90,7 +90,7 @@ struct ProjectRuntimeProcessMatcherTests {
             )
         ]
 
-        #expect(ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots) == .init(
+        #expect(ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots, managedProjectPaths: [project.path]) == .init(
             representativePID: 8011,
             processGroupIDs: [8011]
         ))
@@ -119,7 +119,7 @@ struct ProjectRuntimeProcessMatcherTests {
             )
         ]
 
-        #expect(ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots) == .init(
+        #expect(ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots, managedProjectPaths: [project.path]) == .init(
             representativePID: 9000,
             processGroupIDs: [7000, 9000]
         ))
@@ -142,7 +142,7 @@ struct ProjectRuntimeProcessMatcherTests {
             )
         ]
 
-        #expect(ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots) == nil)
+        #expect(ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots, managedProjectPaths: [project.path]) == nil)
     }
 
     @Test
@@ -162,6 +162,6 @@ struct ProjectRuntimeProcessMatcherTests {
             )
         ]
 
-        #expect(ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots) == nil)
+        #expect(ProjectRuntimeProcessMatcher.matches(for: project, in: snapshots, managedProjectPaths: [project.path]) == nil)
     }
 }

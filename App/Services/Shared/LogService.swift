@@ -7,6 +7,7 @@
 
 import Foundation
 import Observation
+import OSLog
 
 /// 日志级别
 enum LogLevel: String, Codable, Sendable {
@@ -106,19 +107,21 @@ final class LogService {
 
     var logs: [LogEntry] = []
     private let maxLogCount = 500
-    private let persistenceService: PersistenceService<LogEntry>
+    private let persistenceService: PersistenceService<LogEntry>?
 
-    private init() {
-        let persistenceService = PersistenceService<LogEntry>(filename: "logs.json")
+    private(set) var persistenceError: ProjectServiceError?
+
+    init(persistenceService: PersistenceService<LogEntry> = PersistenceService(filename: "logs.json")) {
         self.persistenceService = persistenceService
-        logs = persistenceService.load()
+        do {
+            logs = try persistenceService.load()
+        } catch {
+            report(error)
+        }
     }
 
-    init(
-        initialLogs: [LogEntry],
-        persistenceService: PersistenceService<LogEntry>? = nil
-    ) {
-        self.persistenceService = persistenceService ?? PersistenceService(filename: "logs.json")
+    init(initialLogs: [LogEntry]) {
+        persistenceService = nil
         self.logs = initialLogs
     }
 
@@ -144,6 +147,15 @@ final class LogService {
     }
 
     private func saveLogs() {
-        _ = persistenceService.save(logs)
+        guard let persistenceService else { return }
+        switch persistenceService.save(logs) {
+        case .success: persistenceError = nil
+        case .failure(let error): report(error)
+        }
+    }
+
+    private func report(_ error: ProjectServiceError) {
+        persistenceError = error
+        Logger().error("\(error.localizedDescription)")
     }
 }

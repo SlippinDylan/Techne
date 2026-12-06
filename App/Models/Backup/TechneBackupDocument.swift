@@ -26,7 +26,8 @@ struct TechneBackupDocument: FileDocument {
     }
 
     func serializedData() throws -> Data {
-        try Self.makeEncoder().encode(payload)
+        try TechneBackupPayload.validate(version: payload.schemaVersion)
+        return try Self.makeEncoder().encode(payload)
     }
 
     private static func makeEncoder() -> JSONEncoder {

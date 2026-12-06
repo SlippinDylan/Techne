@@ -3,6 +3,34 @@ import Testing
 @testable import Techne
 
 struct ProcessServiceProjectScopeTests {
+    @Test(arguments: [true, false])
+    func nestedProjectsSharingAGroupStopOnlyTheirOwnProcess(stopParent: Bool) async throws {
+        let parent = Project(name: "parent", path: "/work/web", type: .devServer, startCommand: "npm run dev")
+        let child = Project(name: "child", path: "/work/web/client", type: .devServer, startCommand: "npm run dev")
+        let snapshots = [parent, child].enumerated().map { index, project in
+            ProjectProcessSnapshot(pid: Int32(100 + index), processGroupID: 100,
+                                   commandLine: "npm run dev", currentWorkingDirectory: project.path)
+        }
+        let recorder = ProcessServiceStopRecorder(aliveProcessIDs: [100, 101], processGroupIDs: [100: 100, 101: 100],
+                                                 currentWorkingDirectories: [100: parent.path, 101: child.path])
+        let service = ProcessService(runtime: .init(
+            processSnapshots: { snapshots },
+            processSnapshotForPID: { pid in snapshots.first { $0.pid == pid } },
+            processIDsInGroup: { _ in [100, 101] },
+            processGroupID: recorder.processGroupID(for:),
+            sendSignalToProcessGroup: recorder.sendGroupSignal(groupID:signal:),
+            sendSignalToProcess: recorder.sendProcessSignal(pid:signal:),
+            isProcessRunning: { recorder.isRunning(pid: $0) }, sleep: { _ in }
+        ))
+        let outcome = try await service.stopAllProjectProcessesIfPresent(
+            for: stopParent ? parent : child, managedProjectPaths: [parent.path, child.path]
+        ).get()
+        #expect(outcome == .stopped)
+        #expect(recorder.groupSignals().isEmpty)
+        #expect(recorder.processSignals() == [.init(target: stopParent ? 100 : 101, signal: SIGINT)])
+        #expect(recorder.isRunning(pid: stopParent ? 101 : 100))
+    }
+
     @Test
     func matchingRuntimeCommandStopsItsProcessGroup() async {
         let recorder = ProcessServiceStopRecorder(
@@ -58,7 +86,7 @@ struct ProcessServiceProjectScopeTests {
             type: .devServer,
             startCommand: "pnpm dev:mock"
         )
-        let result = await service.stopProjectProcesses(for: project)
+        let result = await service.stopProjectProcesses(for: project, managedProjectPaths: [project.path])
 
         guard case .success = result else {
             Issue.record("expected preferred PID stop to succeed")
@@ -126,7 +154,7 @@ struct ProcessServiceProjectScopeTests {
             type: .devServer,
             startCommand: "pnpm dev:mock"
         )
-        let result = await service.stopProjectProcesses(for: project)
+        let result = await service.stopProjectProcesses(for: project, managedProjectPaths: [project.path])
 
         guard case .failure = result else {
             Issue.record("expected stop to fail when a sibling process survives both group signals")
@@ -198,7 +226,7 @@ struct ProcessServiceProjectScopeTests {
             type: .devServer,
             startCommand: "pnpm dev"
         )
-        let result = await service.stopProjectProcesses(for: project)
+        let result = await service.stopProjectProcesses(for: project, managedProjectPaths: [project.path])
 
         guard case .success = result else {
             Issue.record("expected a safe single-process fallback")
@@ -329,7 +357,7 @@ struct ProcessServiceProjectScopeTests {
         let service = ProcessService(
             runtime: .init(
                 processSnapshots: { snapshots },
-                processSnapshotForPID: { _ in nil },
+                processSnapshotForPID: { pid in snapshots.first { $0.pid == pid } },
                 processIDsInGroup: { groupID in groupID == 400 ? [400, 401] : [] },
                 processGroupID: recorder.processGroupID(for:),
                 sendSignalToProcessGroup: recorder.sendGroupSignal(groupID:signal:),
@@ -339,7 +367,7 @@ struct ProcessServiceProjectScopeTests {
             )
         )
 
-        let result = await service.stopAllProjectProcessesIfPresent(for: project)
+        let result = await service.stopAllProjectProcessesIfPresent(for: project, managedProjectPaths: [project.path])
 
         guard case .success(.stopped) = result else {
             Issue.record("expected only the matching development service to stop")
@@ -383,7 +411,7 @@ struct ProcessServiceProjectScopeTests {
         let service = ProcessService(
             runtime: .init(
                 processSnapshots: { snapshots },
-                processSnapshotForPID: { _ in nil },
+                processSnapshotForPID: { pid in snapshots.first { $0.pid == pid } },
                 processIDsInGroup: { _ in [] },
                 processGroupID: recorder.processGroupID(for:),
                 sendSignalToProcessGroup: recorder.sendGroupSignal(groupID:signal:),
@@ -393,7 +421,7 @@ struct ProcessServiceProjectScopeTests {
             )
         )
 
-        let result = await service.stopAllProjectProcessesIfPresent(for: project)
+        let result = await service.stopAllProjectProcessesIfPresent(for: project, managedProjectPaths: [project.path])
 
         guard case .success(.notFound) = result else {
             Issue.record("expected unrelated project-directory processes to be ignored")

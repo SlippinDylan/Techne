@@ -29,6 +29,8 @@ final class ProjectService {
     // MARK: - @MainActor 隔离的 UI 状态
 
     @MainActor var projects: [Project] = []
+    @MainActor private(set) var loadOrMigrationError: ProjectServiceError?
+    @MainActor private(set) var persistenceError: ProjectServiceError?
     @MainActor var isLoading = false
     @MainActor private(set) var isShuttingDown = false
     
@@ -41,14 +43,16 @@ final class ProjectService {
     private let persistenceService: PersistenceService<Project>
     private let logService = LogService.shared
     private let operationsManager = ProjectOperationsManager()
-    private let processManager: ProcessManager
+    @ObservationIgnored private lazy var processManager = ProcessManager(processService: processService) { [weak self] in
+        self?.projects.map(\.path) ?? []
+    }
     private let terminalHandler = TerminalOutputHandler()
     private let commandConfigService: CommandConfigService
     private let weChatDevToolsService: WeChatDevToolsService
 
     private var gitMonitors: [String: GitWorkspaceMonitor] = [:]
-    private var cachedProcessKeywords: [String]?
     private var devServerDetectionTriggeredProjectIDs: Set<UUID> = []
+    @MainActor private(set) var projectsWithPendingOperations: Set<UUID> = []
     @MainActor private var activeRunIDs: [UUID: UUID] = [:]
 
     // MARK: - Initialization
@@ -63,7 +67,6 @@ final class ProjectService {
     ) {
         self.commandConfigService = commandConfigService
         self.processService = processService
-        self.processManager = ProcessManager(processService: processService)
         self.weChatDevToolsService = weChatDevToolsService
         self.persistenceService = persistenceService
         applyStartupBehavior(startupBehavior)
@@ -79,7 +82,6 @@ final class ProjectService {
             
             isLoading = true
             let currentProjects = projects
-            let keywords = getProcessKeywords()
             let processService = processService
             
             // 2. 开启新任务
@@ -98,8 +100,8 @@ final class ProjectService {
                     // MARK: - 依据：在每一轮耗时计算前检查取消标志
                     if Task.isCancelled { return }
                     
-                    let status = await BackgroundWorker.shared.getProjectStatus(path: updated[i].path, keywords: keywords, pid: updated[i].runningProcessPID)
-                    updated[i].currentBranch = status.branch
+                    let status = await BackgroundWorker.shared.getProjectStatus(path: updated[i].path, pid: updated[i].runningProcessPID)
+                    updated[i].currentBranch = status.branch ?? ""
                     updated[i].uncommittedFileCount = status.fileCount
                     if let runtimeMatch = runtimeMatches[updated[i].id] {
                         updated[i].runningProcessPID = runtimeMatch.representativePID
@@ -116,7 +118,7 @@ final class ProjectService {
                 if Task.isCancelled { return }
                 
                 await MainActor.run { [weak self] in
-                    guard let self = self else { return }
+                    guard !Task.isCancelled, let self else { return }
                     for refreshedProject in updated {
                         guard let index = self.projects.firstIndex(where: { $0.id == refreshedProject.id }) else {
                             continue
@@ -145,17 +147,16 @@ final class ProjectService {
     nonisolated func refreshProjectStatusAsync(at path: String) {
         Task { @MainActor in
             guard let project = self.projects.first(where: { $0.path == path }) else { return }
-            let keywords = getProcessKeywords()
             let pid = project.runningProcessPID
             
             Task.detached(priority: .utility) {
-                let status = await BackgroundWorker.shared.getProjectStatus(path: path, keywords: keywords, pid: pid)
+                let status = await BackgroundWorker.shared.getProjectStatus(path: path, pid: pid)
                 
                 await MainActor.run {
-                    if let index = self.projects.firstIndex(where: { $0.path == path }) {
-                        self.projects[index].currentBranch = status.branch
+                    if let index = self.projects.firstIndex(where: { $0.id == project.id }) {
+                        self.projects[index].currentBranch = status.branch ?? ""
                         self.projects[index].uncommittedFileCount = status.fileCount
-                        if self.projects[index].runtimeKind != .weChatNative {
+                        if self.projects[index].runtimeKind != .weChatNative, self.projects[index].transitionState == .idle {
                             self.projects[index].isRunning = status.isRunning
                         }
                     }
@@ -205,18 +206,20 @@ final class ProjectService {
                 return .failure(.invalidConfiguration(error.localizedDescription))
             }
         }
-        projects.append(project)
-        saveProjects()
-        
-        Task {
-            await setupMonitor(for: project)
-            refreshProjectStatusAsync(at: canonicalPath)
+        if case .failure(let error) = persistProjects(projects + [project]) {
+            return .failure(error)
         }
+
+        setupMonitor(for: project)
+        refreshProjectStatusAsync(at: canonicalPath)
         return .success(project)
     }
 
     @MainActor
-    func removeProject(_ project: Project) {
+    @discardableResult
+    func removeProject(_ project: Project) -> Result<Void, ProjectServiceError> {
+        let result = persistProjects(projects.filter { $0.id != project.id })
+        guard case .success = result else { return result }
         let path = project.path
         processManager.cancelManagedExecution(for: project.id)
         activeRunIDs[project.id] = nil
@@ -224,52 +227,60 @@ final class ProjectService {
             monitor.stop()
         }
         gitMonitors.removeValue(forKey: path)
-        projects.removeAll { $0.id == project.id }
-        saveProjects()
+        return .success(())
     }
 
     @MainActor
     func updateProject(_ project: Project) {
         if let index = projects.firstIndex(where: { $0.id == project.id }) {
             let oldPath = projects[index].path
-            projects[index] = project
-            saveProjects()
+            var proposed = projects
+            proposed[index] = project
+            guard case .success = persistProjects(proposed) else { return }
             if oldPath != project.path {
                 if let monitor = gitMonitors[oldPath] {
                     monitor.stop()
                 }
                 gitMonitors.removeValue(forKey: oldPath)
-                Task {
-                    await setupMonitor(for: project)
-                }
+                setupMonitor(for: project)
             }
         }
     }
 
     @MainActor
-    func replaceProjectsForImport(_ projects: [Project]) {
-        applyPersistenceMigration(projects: projects)
+    func replaceProjectsForImport(_ proposed: [Project], configs: [CommandConfig]? = nil) throws {
+        if let loadOrMigrationError { throw loadOrMigrationError }
+        let proposedConfigs = configs ?? commandConfigService.configs
+        guard Set(proposed.map(\.id)).count == proposed.count,
+              Set(proposedConfigs.map(\.id)).count == proposedConfigs.count else {
+            throw ProjectServiceError.invalidConfiguration(AppLocalized("error.backup.duplicate_id"))
+        }
+        let migrated = ProjectPersistenceMigration.migrate(projects: proposed, commandConfigs: proposedConfigs)
+        try applyMigration(migrated)
         synchronizeMonitorsWithProjects()
         refreshAll()
     }
 
+    private func applyMigration(_ migrated: ProjectPersistenceMigrationResult) throws(ProjectServiceError) {
+        let changed = ProjectPersistenceMigration.projectsChanged(from: projects, to: migrated.projects)
+        do throws(ProjectServiceError) {
+            try commandConfigService.applyImportedConfigs(migrated.commandConfigs, projectsChanged: changed) { () throws(ProjectServiceError) in
+                if changed { try persistProjects(migrated.projects).get() }
+            }
+        } catch {
+            persistenceError = error
+            if commandConfigService.recoveryError != nil { loadOrMigrationError = error }
+            throw error
+        }
+    }
+
     @MainActor
-    func mergeImportedProjects(_ imported: [Project]) {
-        let mergedProjects = BackupService.mergeProjects(existing: projects, incoming: imported)
-        applyPersistenceMigration(projects: mergedProjects)
-        synchronizeMonitorsWithProjects()
-        refreshAll()
+    func mergeImportedProjects(_ imported: [Project], configs: [CommandConfig]) throws {
+        let mergedConfigs = BackupService.mergeConfigs(existing: commandConfigService.configs, incoming: configs)
+        try replaceProjectsForImport(BackupService.mergeProjects(existing: projects, incoming: imported), configs: mergedConfigs)
     }
 
     // MARK: - Monitor Management
-
-    private func setupMonitorsForAllProjects() {
-        Task { @MainActor in
-            for project in projects {
-                await setupMonitor(for: project)
-            }
-        }
-    }
 
     @MainActor
     private func synchronizeMonitorsWithProjects() {
@@ -281,14 +292,10 @@ final class ProjectService {
             gitMonitors.removeValue(forKey: stalePath)
         }
 
-        setupMonitorsForAllProjects()
+        for project in projects where gitMonitors[project.path] == nil { setupMonitor(for: project) }
     }
 
-    private func setupMonitor(for project: Project) async {
-        if let existing = gitMonitors[project.path] {
-            existing.stop()
-        }
-        
+    private func setupMonitor(for project: Project) {
         let path = project.path
         let monitor = GitWorkspaceMonitor(path: path) { [weak self] in
             self?.refreshProjectStatusAsync(at: path)
@@ -307,37 +314,72 @@ final class ProjectService {
 
     @MainActor
     func switchBranch(at path: String, to branch: String, autoStart: Bool = true) async -> Result<Void, ProjectServiceError> {
-        guard let projectIndex = projects.firstIndex(where: { $0.path == path }) else { return .failure(.pathNotFound(path)) }
-        let project = projects[projectIndex]
-        let cleanCommand = cleanCommand(for: project)
-        
-        let result = await operationsManager.switchBranch(
-            at: path, 
-            to: branch, 
-            projectName: project.name, 
-            category: getCategoryName(for: project.type), 
-            cleanCommand: cleanCommand, 
-            stopProcess: { await stopServer(for: project) }, 
-            startProcess: { startServer(for: project) }, 
-            autoStart: autoStart, 
-            onStatusUpdate: { [weak self] count in 
-                Task { @MainActor in
-                    if let idx = self?.projects.firstIndex(where: { $0.path == path }) {
-                        self?.projects[idx].uncommittedFileCount = count 
-                    }
+        guard let project = projects.first(where: { $0.path == path }) else { return .failure(.pathNotFound(path)) }
+        guard project.transitionState == .idle else {
+            return .failure(.invalidConfiguration(AppLocalized("error.project.operation_in_progress")))
+        }
+        return await withExclusiveOperation(for: project.id) {
+            await switchBranchUnlocked(project, to: branch, autoStart: autoStart)
+        }
+    }
+
+    private func switchBranchUnlocked(_ project: Project, to branch: String, autoStart: Bool) async -> Result<Void, ProjectServiceError> {
+        let path = project.path
+        func index() -> Int? { projects.firstIndex { $0.id == project.id } }
+        return await operationsManager.switchBranch(
+            at: path, to: branch, projectName: project.name, category: getCategoryName(for: project.type),
+            cleanCommand: project.cleanCommand,
+            isCurrent: { index() != nil },
+            stopProcess: {
+                guard let index = index() else { return .failure(.pathNotFound(path)) }
+                let current = projects[index]
+                if current.runtimeKind == .weChatNative {
+                    return current.isRunning ? await closeNativeMiniApp(current).map { true } : .success(false)
                 }
+                let result = await processManager.stopAllExistingProjectProcesses(for: current)
+                guard let index = projects.firstIndex(where: { $0.id == current.id }) else { return .failure(.pathNotFound(path)) }
+                switch result {
+                case .failure(let error): return .failure(error)
+                case .success(.notFound) where current.isRunning:
+                    return .failure(.processStopFailed(AppLocalized("error.process.no_matching_project_process")))
+                case .success(let outcome):
+                    activeRunIDs[current.id] = nil
+                    resetProjectStartupState(at: index)
+                    return .success(outcome == .stopped)
+                }
+            },
+            startProcess: {
+                guard let index = index() else { return .failure(.pathNotFound(path)) }
+                return await startUnlocked(for: projects[index])
+            },
+            autoStart: autoStart,
+            onBranchChanged: {
+                guard let index = index() else { return .failure(.pathNotFound(path)) }
+                projects[index].currentBranch = branch
+                return saveProjects()
+            },
+            onStatusUpdate: { count in
+                if let index = index() { projects[index].uncommittedFileCount = count }
             }
         )
-        
-        if case .success = result {
-            projects[projectIndex].currentBranch = branch
-            saveProjects()
+    }
+
+    private func withExclusiveOperation(
+        for id: UUID, _ operation: () async -> Result<Void, ProjectServiceError>
+    ) async -> Result<Void, ProjectServiceError> {
+        guard !isShuttingDown, projectsWithPendingOperations.insert(id).inserted else {
+            return .failure(.invalidConfiguration(AppLocalized("error.project.operation_in_progress")))
         }
-        return result
+        defer { projectsWithPendingOperations.remove(id) }
+        return await operation()
     }
 
     @MainActor
     func switchStartupMode(for project: Project, to modeID: String) async -> Result<Void, ProjectServiceError> {
+        await withExclusiveOperation(for: project.id) { await switchModeUnlocked(for: project, to: modeID) }
+    }
+
+    private func switchModeUnlocked(for project: Project, to modeID: String) async -> Result<Void, ProjectServiceError> {
         guard let index = projects.firstIndex(where: { $0.id == project.id }) else {
             return .failure(.pathNotFound(project.path))
         }
@@ -345,48 +387,52 @@ final class ProjectService {
             return .failure(.invalidConfiguration(AppLocalized("error.project.invalid_startup_mode")))
         }
 
-        let runningProject = projects[index]
-        let wasRunning = runningProject.isRunning || runningProject.runningProcessPID != nil
-        projects[index].selectStartupMode(id: modeID)
-        let updatedProject = projects[index]
-        saveProjects()
+        let current = projects[index]
+        let wasRunning = current.isRunning || current.runningProcessPID != nil
+        if wasRunning {
+            let result = await stopUnlocked(for: current)
+            if case .failure = result { return result }
+        }
+        guard let currentIndex = projects.firstIndex(where: { $0.id == project.id }) else {
+            return .failure(.pathNotFound(project.path))
+        }
+        let stopped = projects[currentIndex]
+        projects[currentIndex].selectStartupMode(id: modeID)
+        let updatedProject = projects[currentIndex]
+        if case .failure(let error) = saveProjects() {
+            projects[currentIndex] = stopped
+            return .failure(error)
+        }
         appendSystemTerminalMessage(
             AppLocalizedFormat("terminal.project.startup_mode_changed", updatedProject.selectedStartupMode?.displayName ?? AppLocalized("startup_mode.default")),
-            for: updatedProject.id
+            for: project.id
         )
-
-        guard wasRunning else {
-            return .success(())
-        }
-
-        let stopResult = await stopServer(for: runningProject)
-        guard case .success = stopResult else {
-            appendSystemTerminalMessage(AppLocalized("terminal.project.startup_mode_changed_stop_failed"), for: updatedProject.id)
-            return stopResult
-        }
-
-        return startServer(for: projects[index])
+        return wasRunning ? await startUnlocked(for: updatedProject) : .success(())
     }
 
     @MainActor
-    func startServer(for project: Project) -> Result<Void, ProjectServiceError> {
-        guard isShuttingDown == false else {
+    func startServer(for project: Project) async -> Result<Void, ProjectServiceError> {
+        await withExclusiveOperation(for: project.id) { await startUnlocked(for: project) }
+    }
+
+    private func startUnlocked(for project: Project) async -> Result<Void, ProjectServiceError> {
+        guard !isShuttingDown else {
             return .failure(.processStartFailed(AppLocalized("退出 Techne")))
         }
-        if project.runtimeKind == .weChatNative {
-            return openNativeMiniApp(project)
+        guard let current = projects.first(where: { $0.id == project.id }) else {
+            return .failure(.pathNotFound(project.path))
         }
-        let category = getCategoryName(for: project.type)
-        switch project.type {
-        case .devServer:
-            return startProjectThroughCoordinator(for: project, category: category)
-        case .miniApp:
-            return startProjectThroughCoordinator(for: project, category: category)
-        }
+        if current.runtimeKind == .weChatNative { return await openNativeMiniApp(current) }
+        return startProjectThroughCoordinator(for: current, category: getCategoryName(for: current.type))
     }
 
     @MainActor
     func stopServer(for project: Project) async -> Result<Void, ProjectServiceError> {
+        await withExclusiveOperation(for: project.id) { await stopUnlocked(for: project) }
+    }
+
+    private func stopUnlocked(for project: Project) async -> Result<Void, ProjectServiceError> {
+        guard projects.contains(where: { $0.id == project.id }) else { return .failure(.pathNotFound(project.path)) }
         if project.runtimeKind == .weChatNative {
             return await closeNativeMiniApp(project)
         }
@@ -407,6 +453,10 @@ final class ProjectService {
 
     @MainActor
     func replaceAndStartServer(for project: Project) async -> Result<Void, ProjectServiceError> {
+        await withExclusiveOperation(for: project.id) { await replaceAndStartUnlocked(for: project) }
+    }
+
+    private func replaceAndStartUnlocked(for project: Project) async -> Result<Void, ProjectServiceError> {
         guard let index = projects.firstIndex(where: { $0.id == project.id }) else {
             return .failure(.pathNotFound(project.path))
         }
@@ -421,6 +471,9 @@ final class ProjectService {
             let wasRunning = projects[index].isRunning
             projects[index].transitionState = .stopping
             let closeResult = await weChatDevToolsService.closeProject(at: projects[index].path)
+            guard let index = projects.firstIndex(where: { $0.id == project.id }) else {
+                return .failure(.pathNotFound(project.path))
+            }
             if case .failure(let error) = closeResult {
                 projects[index].transitionState = .idle
                 appendSystemTerminalMessage(
@@ -438,11 +491,14 @@ final class ProjectService {
             if wasRunning {
                 appendSystemTerminalMessage(AppLocalized("terminal.project.restarting"), for: project.id)
             }
-            return openNativeMiniApp(projects[index])
+            return await openNativeMiniApp(projects[index])
         }
 
         projects[index].transitionState = .stopping
         let stopResult = await processManager.stopAllExistingProjectProcesses(for: projects[index])
+        guard let index = projects.firstIndex(where: { $0.id == project.id }) else {
+            return .failure(.pathNotFound(project.path))
+        }
         let stoppedExistingProcesses: Bool
         switch stopResult {
         case .failure(let error):
@@ -466,11 +522,15 @@ final class ProjectService {
         if stoppedExistingProcesses {
             appendSystemTerminalMessage(AppLocalized("terminal.project.restarting"), for: project.id)
         }
-        return startServer(for: projects[index])
+        return await startUnlocked(for: projects[index])
     }
 
     @MainActor
     func shutdownAllProjects() async -> [ProjectShutdownFailure] {
+        let busy = projects.filter { projectsWithPendingOperations.contains($0.id) }
+        if !busy.isEmpty {
+            return busy.map { ProjectShutdownFailure(projectName: $0.name, message: AppLocalized("error.project.operation_in_progress")) }
+        }
         isShuttingDown = true
         let projectsToStop = projects
         let hasShellProjects = projectsToStop.contains { $0.runtimeKind == .shell }
@@ -480,21 +540,10 @@ final class ProjectService {
         var failures: [ProjectShutdownFailure] = []
 
         for project in projectsToStop {
-            let result: Result<Void, ProjectServiceError>
-            if project.runtimeKind == .weChatNative {
-                // The developer tool is an external user-facing application, not a Techne-owned service.
-                result = .success(())
-            } else {
-                switch await processManager.stopAllExistingProjectProcesses(
-                    for: project,
-                    using: processSnapshots
-                ) {
-                case .success:
-                    result = .success(())
-                case .failure(let error):
-                    result = .failure(error)
-                }
-            }
+            guard project.runtimeKind != .weChatNative, projects.contains(where: { $0.id == project.id }) else { continue }
+            let result = await processManager.stopAllExistingProjectProcesses(
+                for: project, using: processSnapshots
+            )
 
             guard let index = projects.firstIndex(where: { $0.id == project.id }) else {
                 continue
@@ -530,6 +579,7 @@ final class ProjectService {
 
         appendSystemTerminalMessage(AppLocalized("terminal.wechat.rebuilding_file_watching"), for: project.id)
         let result = await weChatDevToolsService.resetFileWatching(for: project.path)
+        guard projects.contains(where: { $0.id == project.id }) else { return .failure(.pathNotFound(project.path)) }
         switch result {
         case .success(let output):
             if output.isEmpty == false {
@@ -544,30 +594,29 @@ final class ProjectService {
     }
 
     @MainActor
-    private func openNativeMiniApp(_ project: Project) -> Result<Void, ProjectServiceError> {
+    private func openNativeMiniApp(_ project: Project) async -> Result<Void, ProjectServiceError> {
         guard let index = projects.firstIndex(where: { $0.id == project.id }) else {
             return .failure(.pathNotFound(project.path))
         }
         projects[index].transitionState = .starting
         appendSystemTerminalMessage(AppLocalized("terminal.wechat.opening_native_mini_program"), for: project.id)
 
-        Task { @MainActor in
-            let result = await weChatDevToolsService.openProject(at: project.path)
-            guard let currentIndex = projects.firstIndex(where: { $0.id == project.id }) else { return }
-            projects[currentIndex].transitionState = .idle
-            switch result {
-            case .success(let output):
-                projects[currentIndex].isRunning = true
-                if output.isEmpty == false {
-                    appendTerminalOutput("\(output)\n", for: project.id)
-                }
-                appendSystemTerminalMessage(AppLocalized("terminal.wechat.project_opened"), for: project.id)
-            case .failure(let error):
-                projects[currentIndex].isRunning = false
-                appendSystemTerminalMessage(AppLocalizedFormat("terminal.wechat.open_project_failed", error.localizedDescription), for: project.id)
+        let result = await weChatDevToolsService.openProject(at: project.path)
+        guard let currentIndex = projects.firstIndex(where: { $0.id == project.id }) else { return .failure(.pathNotFound(project.path)) }
+        projects[currentIndex].transitionState = .idle
+        switch result {
+        case .success(let output):
+            projects[currentIndex].isRunning = true
+            if output.isEmpty == false {
+                appendTerminalOutput("\(output)\n", for: project.id)
             }
+            appendSystemTerminalMessage(AppLocalized("terminal.wechat.project_opened"), for: project.id)
+            return .success(())
+        case .failure(let error):
+            projects[currentIndex].isRunning = false
+            appendSystemTerminalMessage(AppLocalizedFormat("terminal.wechat.open_project_failed", error.localizedDescription), for: project.id)
+            return .failure(.processStartFailed(error.localizedDescription))
         }
-        return .success(())
     }
 
     @MainActor
@@ -602,14 +651,11 @@ final class ProjectService {
         category: String
     ) -> Result<Void, ProjectServiceError> {
         let runID = UUID()
-        activeRunIDs[project.id] = runID
         let plan = ProjectStartupCoordinator.makePlan(
             for: project,
             fallbackCleanCommand: cleanCommand(for: project)
         )
-        applyInitialStartupState(for: project.id, shouldInstallDependencies: plan.shouldInstallDependencies)
-
-        return processManager.startProject(
+        let result = processManager.startProject(
             for: project,
             category: category,
             plan: plan,
@@ -649,6 +695,11 @@ final class ProjectService {
                 }
             }
         }
+        if case .success = result {
+            activeRunIDs[project.id] = runID
+            applyInitialStartupState(for: project.id, shouldInstallDependencies: plan.shouldInstallDependencies)
+        }
+        return result
     }
 
     private nonisolated static func performStartupUpdate(
@@ -684,19 +735,17 @@ final class ProjectService {
             }
         }
         
-        if case .success = result {
+        guard let index = projects.firstIndex(where: { $0.id == project.id }) else {
+            return .failure(.pathNotFound(project.path))
+        }
+        projects[index].transitionState = .idle
+        switch result {
+        case .success:
+            resetProjectStartupState(at: index)
             appendSystemTerminalMessage(AppLocalized("terminal.project.development_service_stopped"), for: project.id)
-            if let idx = self.projects.firstIndex(where: { $0.id == project.id }) {
-                self.projects[idx].runningProcessPID = nil
-                self.projects[idx].isRunning = false
-                self.projects[idx].transitionState = .idle
-            }
             NotificationCenter.default.post(name: .devServerStopped, object: nil, userInfo: ["path": project.path])
-        } else if let idx = self.projects.firstIndex(where: { $0.id == project.id }) {
-            self.projects[idx].transitionState = .idle
-            if case .failure(let error) = result {
-                appendSystemTerminalMessage(AppLocalizedFormat("terminal.project.development_service_stop_failed", error.localizedDescription), for: project.id)
-            }
+        case .failure(let error):
+            appendSystemTerminalMessage(AppLocalizedFormat("terminal.project.development_service_stop_failed", error.localizedDescription), for: project.id)
         }
         return result
     }
@@ -711,15 +760,11 @@ final class ProjectService {
                 } 
             } 
         }
-        if case .success = result {
-            if let idx = self.projects.firstIndex(where: { $0.id == project.id }) {
-                self.projects[idx].runningProcessPID = nil
-                self.projects[idx].isRunning = false
-                self.projects[idx].transitionState = .idle
-            }
-        } else if let idx = self.projects.firstIndex(where: { $0.id == project.id }) {
-            self.projects[idx].transitionState = .idle
+        guard let index = projects.firstIndex(where: { $0.id == project.id }) else {
+            return .failure(.pathNotFound(project.path))
         }
+        if case .success = result { resetProjectStartupState(at: index) }
+        projects[index].transitionState = .idle
         return result
     }
 
@@ -882,13 +927,6 @@ final class ProjectService {
         }
     }
 
-    @MainActor
-    private func getProcessKeywords() -> [String] {
-        var kw = AppConfig.Process.processKeywords
-        if projects.contains(where: { $0.type == .miniApp }) { kw.append("uni") }
-        return kw
-    }
-
     private func getCategoryName(for type: ProjectType) -> String {
         type == .devServer ? AppLocalized("log.category.development_project") : AppLocalized("log.category.mini_program")
     }
@@ -908,28 +946,42 @@ final class ProjectService {
 
     @MainActor
     private func loadProjects(shouldRefresh: Bool) {
-        let loadedProjects = persistenceService.load()
-        applyPersistenceMigration(projects: loadedProjects)
-        synchronizeMonitorsWithProjects()
-        if shouldRefresh {
-            refreshAll()
+        do throws(ProjectServiceError) {
+            let loaded = try persistenceService.load()
+            projects = loaded
+            if let error = commandConfigService.loadOrRecoveryError { throw error }
+            let migrated = ProjectPersistenceMigration.migrate(projects: loaded, commandConfigs: commandConfigService.configs)
+            if migrated.didChange { try applyMigration(migrated) }
+        } catch {
+            loadOrMigrationError = error
+            persistenceError = error
+            AppLogError(error.localizedDescription)
         }
+        synchronizeMonitorsWithProjects()
+        if shouldRefresh { refreshAll() }
     }
 
     @MainActor
-    private func saveProjects() { _ = persistenceService.save(projects) }
+    @discardableResult
+    private func saveProjects() -> Result<Void, ProjectServiceError> {
+        persistProjects(projects)
+    }
 
-    @MainActor
-    private func applyPersistenceMigration(projects: [Project]) {
-        let result = ProjectPersistenceMigration.migrate(
-            projects: projects,
-            commandConfigs: commandConfigService.configs
-        )
-        self.projects = result.projects
-        commandConfigService.applyPersistenceMigration(result.commandConfigs)
-        if result.didChange {
-            saveProjects()
+    private func persistProjects(_ proposed: [Project]) -> Result<Void, ProjectServiceError> {
+        if let error = loadOrMigrationError ?? commandConfigService.loadOrRecoveryError {
+            persistenceError = error
+            return .failure(error)
         }
+        let result = persistenceService.save(proposed)
+        switch result {
+        case .success:
+            persistenceError = nil
+            projects = proposed
+        case .failure(let error):
+            persistenceError = error
+            AppLogError(error.localizedDescription)
+        }
+        return result
     }
 
     private func cleanCommand(for project: Project) -> String {

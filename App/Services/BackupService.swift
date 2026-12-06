@@ -51,7 +51,7 @@ final class BackupService {
         appVersion: String
     ) -> TechneBackupPayload {
         TechneBackupPayload(
-            schemaVersion: 1,
+            schemaVersion: TechneBackupPayload.supportedSchemaVersion,
             exportedAt: Date(),
             appVersion: appVersion,
             projects: projects,
@@ -65,16 +65,14 @@ final class BackupService {
 
     static func mergeImport(
         from url: URL,
-        projectService: ProjectService,
-        commandConfigService: CommandConfigService
+        projectService: ProjectService
     ) throws {
         let payload = try withSecurityScopedAccess(to: url) {
             let data = try Data(contentsOf: url)
             return try self.payload(from: data)
         }
 
-        commandConfigService.mergeImportedConfigs(payload.commandConfigs)
-        projectService.mergeImportedProjects(payload.projects)
+        try projectService.mergeImportedProjects(payload.projects, configs: payload.commandConfigs)
     }
 
     static func revealAppSupportDirectory() {

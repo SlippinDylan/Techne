@@ -18,15 +18,18 @@ enum ProjectStartupCompletion: Sendable, Equatable {
 class ProcessManager {
     private struct ManagedExecution {
         let runID: UUID
+        let group: ManagedShellGroup
         let task: Task<Void, Never>
     }
 
+    private let managedProjectPaths: @MainActor @Sendable () -> [String]
     private let processService: ProcessService
     private let logService = LogService.shared
     private let terminalHandler = TerminalOutputHandler()
     private var managedExecutions: [UUID: ManagedExecution] = [:]
 
-    init(processService: ProcessService = .shared) {
+    init(processService: ProcessService = .shared, managedProjectPaths: @escaping @MainActor @Sendable () -> [String]) {
+        self.managedProjectPaths = managedProjectPaths
         self.processService = processService
     }
 
@@ -53,6 +56,8 @@ class ProcessManager {
         let startupStateTracker = StartupStateTracker()
         let runID = UUID()
 
+        let group = ManagedShellGroup(projectPath: project.path, installDirectory: plan.installDirectory,
+                                      managedProjectPaths: managedProjectPaths)
         let task = Task { [weak self] in
             do {
                 for message in plan.messages {
@@ -69,6 +74,7 @@ class ProcessManager {
                 let result = try await ModernProcessExecutor.execute(
                     command: plan.shellScript,
                     in: URL(fileURLWithPath: project.path),
+                    group: group,
                     onStart: { pid in
                         onStart(pid)
                         if startupStateTracker.registerProcessStart(pid: pid) {
@@ -152,9 +158,12 @@ class ProcessManager {
                 onOutputUpdate(project.id, AppLocalizedFormat("terminal.process.start_failed", error.localizedDescription))
                 onCompletion(.executionFailed(description: error.localizedDescription))
             }
-            self?.finishManagedExecution(projectID: project.id, runID: runID)
+            // Keep the identity for a retry if shutdown could not be verified.
+            do {
+                if try !group.isAlive() { self?.finishManagedExecution(projectID: project.id, runID: runID) }
+            } catch { logService.error(error.localizedDescription, category: category) }
         }
-        managedExecutions[project.id] = ManagedExecution(runID: runID, task: task)
+        managedExecutions[project.id] = ManagedExecution(runID: runID, group: group, task: task)
 
         return .success(())
     }
@@ -237,15 +246,12 @@ class ProcessManager {
         for project: Project,
         using snapshots: [ProjectProcessSnapshot]? = nil
     ) async -> Result<ProjectProcessStopOutcome, ProjectServiceError> {
-        let processSnapshots = if let snapshots {
-            snapshots
-        } else {
-            await processService.processSnapshots()
-        }
         let stoppedManagedExecution: Bool
         if let managedExecution = managedExecutions[project.id] {
             managedExecution.task.cancel()
             await managedExecution.task.value
+            do { try await managedExecution.group.stop() }
+            catch { return .failure(.processStopFailed(error.localizedDescription)) }
             finishManagedExecution(projectID: project.id, runID: managedExecution.runID)
             stoppedManagedExecution = true
         } else {
@@ -254,7 +260,8 @@ class ProcessManager {
 
         let discoveredResult = await processService.stopAllProjectProcessesIfPresent(
             for: project,
-            using: processSnapshots
+            managedProjectPaths: managedProjectPaths() + [project.path],
+            using: stoppedManagedExecution ? nil : snapshots
         )
         switch discoveredResult {
         case .success(.notFound) where stoppedManagedExecution:

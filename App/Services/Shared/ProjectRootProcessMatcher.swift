@@ -1,6 +1,6 @@
 import Foundation
 
-struct ProjectProcessSnapshot: Sendable, Equatable {
+nonisolated struct ProjectProcessSnapshot: Sendable, Equatable {
     let pid: Int32
     let processGroupID: Int32
     let commandLine: String

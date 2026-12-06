@@ -12,15 +12,47 @@ import Observation
 @MainActor
 @Observable
 final class CommandConfigService {
-    var configs: [CommandConfig] = []
+    private(set) var configs: [CommandConfig] = []
 
+    private(set) var persistenceError: ProjectServiceError?
+    private(set) var recoveryError: ProjectServiceError?
     private let persistenceService: PersistenceService<CommandConfig>
+
+    var loadOrRecoveryError: ProjectServiceError? { recoveryError ?? persistenceService.loadError }
+
+    // The pre-import bytes also serve as the durable marker until both files are settled.
+    private var pendingBackup: URL { persistenceService.storageURL.appendingPathExtension("before-import.pending") }
+
+    @discardableResult
+    private func requireRecovery(_ details: String? = nil) -> ProjectServiceError {
+        let guidance = AppLocalizedFormat("error.backup.recovery_pending", pendingBackup.path, persistenceService.storageURL.path)
+        let error = ProjectServiceError.persistenceFailed([details, guidance].compactMap { $0 }.joined(separator: "\n"))
+        persistenceError = error
+        recoveryError = error
+        AppLogError(error.localizedDescription)
+        return error
+    }
 
     init(
         persistenceService: PersistenceService<CommandConfig> = PersistenceService(filename: "commandconfigs.json")
     ) {
         self.persistenceService = persistenceService
-        loadConfigs()
+        do {
+            _ = try FileManager.default.attributesOfItem(atPath: pendingBackup.path)
+            requireRecovery()
+            return
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            // No unfinished import.
+        } catch {
+            requireRecovery(error.localizedDescription)
+            return
+        }
+        do {
+            configs = try persistenceService.load()
+        } catch {
+            persistenceError = error
+            AppLogError(error.localizedDescription)
+        }
     }
 
     // MARK: - Config Management
@@ -36,9 +68,7 @@ final class CommandConfigService {
             return .failure(.invalidConfiguration(AppLocalizedFormat("error.command_configuration.name_exists", config.name)))
         }
 
-        configs.append(config)
-        saveConfigs()
-        return .success(config)
+        return persist(configs + [config]).map { config }
     }
 
     func updateConfig(_ config: CommandConfig) -> Result<Void, ProjectServiceError> {
@@ -48,9 +78,9 @@ final class CommandConfigService {
         }
 
         if let index = configs.firstIndex(where: { $0.id == config.id }) {
-            configs[index] = config
-            saveConfigs()
-            return .success(())
+            var updated = configs
+            updated[index] = config
+            return persist(updated)
         }
 
         return .failure(.invalidConfiguration(AppLocalized("error.command_configuration.not_found")))
@@ -107,41 +137,92 @@ final class CommandConfigService {
         return nil
     }
 
-    func removeConfig(_ config: CommandConfig) {
-        configs.removeAll { $0.id == config.id }
-        saveConfigs()
+    @discardableResult
+    func removeConfig(_ config: CommandConfig) -> Result<Void, ProjectServiceError> {
+        persist(configs.filter { $0.id != config.id })
     }
 
     func getConfig(by id: UUID) -> CommandConfig? {
         configs.first { $0.id == id }
     }
 
-    func replaceConfigsForImport(_ configs: [CommandConfig]) {
-        self.configs = configs
-        saveConfigs()
-    }
-
-    func mergeImportedConfigs(_ configs: [CommandConfig]) {
-        self.configs = BackupService.mergeConfigs(existing: self.configs, incoming: configs)
-        saveConfigs()
-    }
-
-    func applyPersistenceMigration(_ configs: [CommandConfig]) {
-        guard self.configs != configs else {
+    func applyImportedConfigs(
+        _ proposed: [CommandConfig], projectsChanged: Bool,
+        saveProjects: () throws(ProjectServiceError) -> Void
+    ) throws(ProjectServiceError) {
+        if let error = loadOrRecoveryError { throw error }
+        guard ProjectPersistenceMigration.configsChanged(from: configs, to: proposed) else {
+            try saveProjects()
+            return
+        }
+        guard projectsChanged else {
+            try persist(proposed).get()
             return
         }
 
-        self.configs = configs
-        saveConfigs()
+        let url = persistenceService.storageURL
+        let backup = pendingBackup
+        do {
+            let previous: Data
+            do { previous = try Data(contentsOf: url) }
+            catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                previous = try JSONEncoder().encode(configs)
+            }
+            try previous.write(to: backup, options: .withoutOverwriting)
+        } catch {
+            throw .persistenceFailed(error.localizedDescription)
+        }
+
+        // Publish the new configuration only after both atomic writes succeed.
+        if case .failure(let error) = persistenceService.save(proposed) {
+            persistenceError = error
+            AppLogError(error.localizedDescription)
+            try finishImport(after: error)
+            throw error
+        }
+        persistenceError = nil
+        do {
+            try saveProjects()
+        } catch let projectError {
+            do { try Data(contentsOf: backup).write(to: url, options: .atomic) }
+            catch let rollbackError {
+                let failure = ProjectServiceError.persistenceFailed(AppLocalizedFormat(
+                    "error.backup.rollback_failed", projectError.localizedDescription, rollbackError.localizedDescription,
+                    backup.path, url.path
+                ))
+                persistenceError = failure
+                recoveryError = failure
+                AppLogError(failure.localizedDescription)
+                throw failure
+            }
+            try finishImport(after: projectError)
+            throw projectError
+        }
+        configs = proposed
+        try finishImport()
+        persistenceError = nil
     }
 
-    // MARK: - Persistence
-
-    private func loadConfigs() {
-        configs = persistenceService.load()
+    private func finishImport(after failure: ProjectServiceError? = nil) throws(ProjectServiceError) {
+        do { try FileManager.default.removeItem(at: pendingBackup) }
+        catch {
+            let details = [failure?.localizedDescription, error.localizedDescription].compactMap { $0 }.joined(separator: "\n")
+            throw requireRecovery(details)
+        }
     }
 
-    private func saveConfigs() {
-        _ = persistenceService.save(configs)
+    @discardableResult
+    private func persist(_ proposed: [CommandConfig]) -> Result<Void, ProjectServiceError> {
+        if let recoveryError { return .failure(recoveryError) }
+        let result = persistenceService.save(proposed)
+        switch result {
+        case .success:
+            configs = proposed
+            persistenceError = nil
+        case .failure(let error):
+            persistenceError = error
+            AppLogError(error.localizedDescription)
+        }
+        return result
     }
 }

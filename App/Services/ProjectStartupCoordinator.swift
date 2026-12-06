@@ -40,6 +40,7 @@ struct ProjectStartupPlan: Equatable, Sendable {
     let phases: [ProjectStartupPhase]
     let messages: [String]
     let shellScript: String
+    let installDirectory: String?
     let shouldInstallDependencies: Bool
     let dependencyFingerprint: String?
 }
@@ -123,6 +124,7 @@ struct ProjectStartupCoordinator {
             phases: phases,
             messages: messages,
             shellScript: buildShellScript(for: project.path, phases: phases, messages: messages),
+            installDirectory: shouldInstall ? dependencyState.workspaceRootPath : nil,
             shouldInstallDependencies: shouldInstall,
             dependencyFingerprint: dependencyState.fingerprint
         )

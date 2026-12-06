@@ -75,6 +75,7 @@ struct Project: Identifiable, Codable, Equatable, Sendable {
     var commandConfigId: UUID?
     var availableStartupModes: [ProjectStartupMode]
     var selectedStartupModeID: String?
+    private(set) var missingSnapshotFields: Set<CodingKeys> = []
     let addedDate: Date
 
     // MARK: - 运行时状态（不持久化）
@@ -201,6 +202,9 @@ struct Project: Identifiable, Codable, Equatable, Sendable {
     /// 显式非隔离初始化，解除 MainActor 隐式推断
     nonisolated init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let snapshotKeys: [CodingKeys] = [.buildCommand, .cleanCommand, .installCommand, .stopCommand,
+                                          .discardChangesCommand, .commandProfileName, .availableStartupModes]
+        missingSnapshotFields = Set(snapshotKeys.filter { !container.contains($0) })
         self.id = try container.decode(UUID.self, forKey: .id)
         self.name = try container.decode(String.self, forKey: .name)
         self.path = try container.decode(String.self, forKey: .path)
@@ -257,17 +261,21 @@ struct Project: Identifiable, Codable, Equatable, Sendable {
         try container.encode(type, forKey: .type)
         try container.encode(currentBranch, forKey: .currentBranch)
         try container.encode(startCommand, forKey: .startCommand)
-        try container.encode(buildCommand, forKey: .buildCommand)
-        try container.encode(cleanCommand, forKey: .cleanCommand)
-        try container.encode(installCommand, forKey: .installCommand)
-        try container.encode(stopCommand, forKey: .stopCommand)
-        try container.encode(discardChangesCommand, forKey: .discardChangesCommand)
-        try container.encodeIfPresent(commandProfileName, forKey: .commandProfileName)
+        // A backup may be exported while migration is blocked by another store.
+        func encodeSnapshot<Value: Encodable>(_ value: Value, forKey key: CodingKeys) throws {
+            if !missingSnapshotFields.contains(key) { try container.encode(value, forKey: key) }
+        }
+        try encodeSnapshot(buildCommand, forKey: .buildCommand)
+        try encodeSnapshot(cleanCommand, forKey: .cleanCommand)
+        try encodeSnapshot(installCommand, forKey: .installCommand)
+        try encodeSnapshot(stopCommand, forKey: .stopCommand)
+        try encodeSnapshot(discardChangesCommand, forKey: .discardChangesCommand)
+        try encodeSnapshot(commandProfileName, forKey: .commandProfileName)
         try container.encode(installStrategy, forKey: .installStrategy)
         try container.encodeIfPresent(preparedDependencyFingerprint, forKey: .preparedDependencyFingerprint)
         try container.encode(runtimeKind, forKey: .runtimeKind)
         try container.encodeIfPresent(commandConfigId, forKey: .commandConfigId)
-        try container.encode(availableStartupModes, forKey: .availableStartupModes)
+        try encodeSnapshot(availableStartupModes, forKey: .availableStartupModes)
         try container.encodeIfPresent(selectedStartupModeID, forKey: .selectedStartupModeID)
         try container.encode(addedDate, forKey: .addedDate)
     }
@@ -380,34 +388,35 @@ extension Project {
         )
     }
 
+    var hasLegacyConfigModes: Bool {
+        commandConfigId != nil && availableStartupModes.contains { $0.source == .autoDetected }
+    }
+
     func backfillingMissingCommandSnapshot(from snapshot: ProjectCommandSnapshot?) -> Project {
         guard runtimeKind == .shell, let snapshot else { return self }
         var updated = self
         let snapshotPrefersStartupModes = snapshot.startupModes.contains(where: { $0.source == .commandConfig })
 
-        if updated.startCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            updated.startCommand = snapshot.startCommand
-        }
-        if updated.buildCommand.isEmpty {
+        if missingSnapshotFields.contains(.buildCommand) {
             updated.buildCommand = snapshot.buildCommand
         }
-        if updated.cleanCommand.isEmpty {
+        if missingSnapshotFields.contains(.cleanCommand) {
             updated.cleanCommand = snapshot.cleanCommand
         }
-        if updated.installCommand.isEmpty {
+        if missingSnapshotFields.contains(.installCommand) {
             updated.installCommand = snapshot.installCommand
         }
-        if updated.stopCommand.isEmpty {
+        if missingSnapshotFields.contains(.stopCommand) {
             updated.stopCommand = snapshot.stopCommand
         }
-        if updated.discardChangesCommand.isEmpty {
+        if missingSnapshotFields.contains(.discardChangesCommand) {
             updated.discardChangesCommand = snapshot.discardChangesCommand
         }
-        if updated.commandProfileName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+        if missingSnapshotFields.contains(.commandProfileName) {
             updated.commandProfileName = snapshot.commandProfileName
         }
 
-        if snapshotPrefersStartupModes {
+        if snapshotPrefersStartupModes && (missingSnapshotFields.contains(.availableStartupModes) || hasLegacyConfigModes) {
             updated.startCommand = snapshot.startCommand
             updated.availableStartupModes = snapshot.startupModes
             updated.selectedStartupModeID = snapshot.selectedStartupModeID
@@ -426,6 +435,7 @@ extension Project {
             updated.selectedStartupModeID = canonicalStartupConfiguration.selectedStartupModeID
         }
 
+        updated.missingSnapshotFields.removeAll()
         return updated
     }
 }

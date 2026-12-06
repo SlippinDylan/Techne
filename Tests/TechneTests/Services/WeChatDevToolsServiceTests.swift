@@ -84,10 +84,8 @@ struct WeChatDevToolsServiceTests {
         )
         service.projects = [project]
 
-        _ = try service.startServer(for: project).get()
-        let didOpen = await waitUntil { service.projects[0].transitionState == .idle }
-
-        #expect(didOpen)
+        _ = try await service.startServer(for: project).get()
+        #expect(service.projects[0].transitionState == .idle)
         #expect(service.projects[0].isRunning)
         #expect(service.projects[0].terminalOutput.contains("open --project"))
 
@@ -135,12 +133,11 @@ struct WeChatDevToolsServiceTests {
         service.projects = [project]
 
         _ = try await service.replaceAndStartServer(for: project).get()
-        let didOpen = await waitUntil { service.projects[0].transitionState == .idle }
         let commands = try String(contentsOf: commandLog, encoding: .utf8)
             .split(whereSeparator: \.isNewline)
             .map(String.init)
 
-        #expect(didOpen)
+        #expect(service.projects[0].transitionState == .idle)
         #expect(commands == [
             "close --project \(fixture.project.path)",
             "open --project \(fixture.project.path)"
@@ -181,6 +178,11 @@ struct WeChatDevToolsServiceTests {
             type: .miniApp,
             runtimeKind: .weChatNative
         )
+        service.projects = [project]
+        let openResult = await service.startServer(for: project)
+        guard case .failure(let error) = openResult else { Issue.record("Expected the CLI failure"); return }
+        #expect(error.localizedDescription.contains("unexpected invocation"))
+
         project.isRunning = true
         service.projects = [project]
 
@@ -188,6 +190,7 @@ struct WeChatDevToolsServiceTests {
 
         #expect(failures.isEmpty)
         #expect(service.isShuttingDown)
+        #expect(service.projects.first?.isRunning == true)
     }
 
     private func makeFixture(
@@ -224,21 +227,5 @@ struct WeChatDevToolsServiceTests {
         }
 
         return (root, applications, project, cli)
-    }
-
-    @MainActor
-    private func waitUntil(
-        timeout: Duration = .seconds(2),
-        condition: @escaping @MainActor () -> Bool
-    ) async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: timeout)
-        while clock.now < deadline {
-            if condition() {
-                return true
-            }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return condition()
     }
 }

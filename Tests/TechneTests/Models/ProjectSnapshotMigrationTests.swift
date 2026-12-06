@@ -200,7 +200,27 @@ struct ProjectSnapshotMigrationTests {
     }
 
     @Test
-    func backfillMissingCommandSnapshotOnlyFillsEmptyFields() throws {
+    @MainActor
+    func devOnlyProjectKeepsExplicitlyEmptyCommandsAfterReload() throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot
+        let projectURL = makeNonTemporaryFixtureDirectory(named: "dev-only")
+        try FileManager.default.createDirectory(at: projectURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: projectURL.deletingLastPathComponent()) }
+        try #"{"scripts":{"dev":"vite"}}"#.write(to: projectURL.appendingPathComponent("package.json"),
+                                                 atomically: true, encoding: .utf8)
+        func service() -> ProjectService {
+            ProjectService(commandConfigService: .init(persistenceService: .init(filename: "configs.json", root: root)),
+                           persistenceService: .init(filename: "projects.json", root: root), startupBehavior: .restoreWithoutRefresh)
+        }
+        let added = try service().addProject(path: projectURL.path, type: .devServer).get()
+        let restored = try #require(service().projects.first)
+        #expect(restored.id == added.id)
+        #expect(restored.buildCommand == "" && restored.cleanCommand == "")
+    }
+
+    @Test
+    func backfillLegacySnapshotOnlyFillsAbsentFields() throws {
         let projectRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: projectRoot, withIntermediateDirectories: true)
         defer {
@@ -231,7 +251,12 @@ struct ProjectSnapshotMigrationTests {
             commandConfigId: UUID()
         )
 
-        let updated = ProjectCommandSnapshotResolver.backfillingMissingSnapshot(for: project)
+        var fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(project)) as? [String: Any])
+        for key in ["buildCommand", "cleanCommand", "stopCommand", "discardChangesCommand", "commandProfileName"] {
+            fields.removeValue(forKey: key)
+        }
+        let legacy = try JSONDecoder().decode(Project.self, from: JSONSerialization.data(withJSONObject: fields))
+        let updated = ProjectCommandSnapshotResolver.backfillingMissingSnapshot(for: legacy)
 
         #expect(updated.startCommand == "custom start")
         #expect(updated.buildCommand == "pnpm build:mp-weixin")
@@ -357,22 +382,10 @@ struct ProjectSnapshotMigrationTests {
             filename: "projects.json",
             root: .custom(isolatedPersistenceRoot)
         )
-        _ = projectPersistence.save([
-            Project(
-                name: "server-ui",
-                path: projectRoot.path,
-                type: .devServer,
-                startCommand: "npm run dev",
-                buildCommand: "",
-                cleanCommand: "",
-                installCommand: "",
-                stopCommand: "",
-                discardChangesCommand: "",
-                commandProfileName: nil,
-                installStrategy: .ifMissing,
-                commandConfigId: UUID()
-            )
-        ])
+        let fields: [String: Any] = ["id": UUID().uuidString, "name": "server-ui", "path": projectRoot.path,
+                                     "type": ProjectType.devServer.rawValue, "currentBranch": "", "addedDate": 0,
+                                     "startCommand": "npm run dev", "commandConfigId": UUID().uuidString]
+        try JSONSerialization.data(withJSONObject: [fields]).write(to: projectPersistence.storageURL)
 
         let service = ProjectService(
             commandConfigService: CommandConfigService(

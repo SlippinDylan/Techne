@@ -12,24 +12,17 @@ enum ProjectRuntimeProcessMatcher {
 
     nonisolated static func matches(
         for project: Project,
-        in snapshots: [ProjectProcessSnapshot]
+        in snapshots: [ProjectProcessSnapshot],
+        managedProjectPaths: [String]
     ) -> ProjectRuntimeProcessMatch? {
-        guard project.runtimeKind == .shell else {
-            return nil
-        }
+        let scoped = snapshots.filter { owns($0, projectPath: project.path, managedProjectPaths: managedProjectPaths) }
+        return match(for: project, scopedSnapshots: scoped)
+    }
 
-        let scopedSnapshots = snapshots.filter { snapshot in
-            guard let currentWorkingDirectory = snapshot.currentWorkingDirectory else {
-                return false
-            }
-            return DevServerProjectMatcher.belongs(
-                serverPath: currentWorkingDirectory,
-                toProjectPath: project.path
-            )
-        }
-        guard scopedSnapshots.isEmpty == false else {
-            return nil
-        }
+    private nonisolated static func match(
+        for project: Project, scopedSnapshots: [ProjectProcessSnapshot]
+    ) -> ProjectRuntimeProcessMatch? {
+        guard project.runtimeKind == .shell, !scopedSnapshots.isEmpty else { return nil }
 
         let signatureTokens = commandSignatureTokens(project.startCommand)
         guard signatureTokens.isEmpty == false else {
@@ -54,9 +47,7 @@ enum ProjectRuntimeProcessMatcher {
             return nil
         }
         let representativePID = selectedGroup.first(where: { $0.pid == selectedGroupID })?.pid
-            ?? selectedGroup.first(where: {
-                commandLine($0.commandLine, contains: signatureTokens)
-            })?.pid
+            ?? selectedGroup.filter { commandLine($0.commandLine, contains: signatureTokens) }.map(\.pid).min()
             ?? selectedGroup.map(\.pid).max()
         guard let representativePID else {
             return nil
@@ -68,12 +59,32 @@ enum ProjectRuntimeProcessMatcher {
         )
     }
 
+    nonisolated static func owns(
+        _ snapshot: ProjectProcessSnapshot, projectPath: String, managedProjectPaths: [String]
+    ) -> Bool {
+        guard let cwd = snapshot.currentWorkingDirectory else { return false }
+        let owner = DevServerProjectMatcher.bestMatchingProjectPath(
+            forServerPath: cwd, managedProjectPaths: managedProjectPaths
+        )
+        return owner == DevServerProjectMatcher.normalize(projectPath)
+    }
+
     nonisolated static func reconcile(
         projects: [Project],
         snapshots: [ProjectProcessSnapshot]
     ) -> [UUID: ProjectRuntimeProcessMatch] {
-        Dictionary(uniqueKeysWithValues: projects.compactMap { project in
-            matches(for: project, in: snapshots).map { (project.id, $0) }
+        let paths = projects.map(\.path)
+        let byDirectory = Dictionary(grouping: snapshots, by: \.currentWorkingDirectory)
+        var byOwner: [String: [ProjectProcessSnapshot]] = [:]
+        for (directory, processes) in byDirectory {
+            guard let directory, let owner = DevServerProjectMatcher.bestMatchingProjectPath(
+                forServerPath: directory, managedProjectPaths: paths
+            ) else { continue }
+            byOwner[owner, default: []].append(contentsOf: processes)
+        }
+        return Dictionary(uniqueKeysWithValues: projects.compactMap { project in
+            let scoped = byOwner[DevServerProjectMatcher.normalize(project.path)] ?? []
+            return match(for: project, scopedSnapshots: scoped).map { (project.id, $0) }
         })
     }
 

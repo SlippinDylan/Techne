@@ -53,32 +53,54 @@ final class PreviewPersistenceSession {
 
 /// 通用持久化服务
 /// 数据存放在 ~/Library/Application Support/<bundle-id>/
-struct PersistenceService<T: Codable & Sendable>: Sendable {
+@MainActor
+final class PersistenceService<T: Codable & Identifiable> {
+    private(set) var loadError: ProjectServiceError?
     let storageURL: URL
 
     init(filename: String, root: PersistenceRoot = .applicationSupport()) {
-        let fileManager = FileManager.default
-        try? fileManager.createDirectory(at: root.directoryURL, withIntermediateDirectories: true)
         self.storageURL = root.directoryURL.appendingPathComponent(filename)
     }
 
-    func load() -> [T] {
-        guard FileManager.default.fileExists(atPath: storageURL.path) else {
-            return []
-        }
-
+    func load() throws(ProjectServiceError) -> [T] {
         do {
             let data = try Data(contentsOf: storageURL)
-            let decoder = JSONDecoder()
-            return try decoder.decode([T].self, from: data)
-        } catch {
-            print("⚠️ 加载数据失败：\(error.localizedDescription)")
+            let items = try JSONDecoder().decode([T].self, from: data)
+            guard Set(items.map(\.id)).count == items.count else { throw CocoaError(.fileReadCorruptFile) }
+            loadError = nil
+            return items
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            if let loadError { throw loadError }
+            do {
+                try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            } catch {
+                let failure = ProjectServiceError.persistenceFailed(error.localizedDescription)
+                loadError = failure
+                throw failure
+            }
             return []
+        } catch {
+            let backupURL = storageURL.appendingPathExtension("corrupt.\(Date().timeIntervalSince1970)")
+            var detail = "\(storageURL.path): \(error.localizedDescription)"
+            do {
+                // Keep the original in place so a subsequent launch also detects the failure.
+                let attributes = try FileManager.default.attributesOfItem(atPath: storageURL.path)
+                guard attributes[.type] as? FileAttributeType == .typeRegular else { throw CocoaError(.fileReadUnknown) }
+                try FileManager.default.copyItem(at: storageURL, to: backupURL)
+                detail += "\n\(backupURL.path)"
+            } catch {
+                detail += "\n\(error.localizedDescription)"
+            }
+            let failure = ProjectServiceError.persistenceFailed(detail)
+            loadError = failure
+            throw failure
         }
     }
 
     func save(_ items: [T]) -> Result<Void, ProjectServiceError> {
+        if let loadError { return .failure(loadError) }
         do {
+            try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
             encoder.outputFormatting = .prettyPrinted
             let data = try encoder.encode(items)

@@ -34,51 +34,65 @@ enum ProcessUtils {
     }
 
     nonisolated static func runAndCapture(_ process: Process) async throws -> CaptureResult {
-        let standardOutput = Pipe()
-        let standardError = Pipe()
-        let outputBuffer = LockedDataBuffer()
-        let errorBuffer = LockedDataBuffer()
-        process.standardOutput = standardOutput
-        process.standardError = standardError
+        let output = LockedDataBuffer()
+        let errors = LockedDataBuffer()
+        let status = try await runStreaming(process, onOutput: output.append, onError: errors.append)
+        return CaptureResult(terminationStatus: status, standardOutput: output.data, standardError: errors.data)
+    }
 
-        standardOutput.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty == false {
-                outputBuffer.append(data)
+    private enum ProcessEvent: Sendable {
+        case exit(Int32)
+        case endOfFile
+    }
+
+    nonisolated static func runStreaming(
+        _ process: Process, terminateOnError: Bool = true, onStart: @Sendable (Process) throws -> Void = { _ in },
+        onOutput: @escaping @Sendable (Data) -> Void, onError: @escaping @Sendable (Data) -> Void
+    ) async throws -> Int32 {
+        try Task.checkCancellation()
+        let events = AsyncStream<ProcessEvent>.makeStream()
+        let output = Pipe()
+        let errors = Pipe()
+        process.standardOutput = output
+        process.standardError = errors
+        func read(_ pipe: Pipe, consume: @escaping @Sendable (Data) -> Void) {
+            pipe.fileHandleForReading.readabilityHandler = { handle in
+                let data = handle.availableData
+                if data.isEmpty {
+                    handle.readabilityHandler = nil
+                    events.continuation.yield(.endOfFile)
+                } else {
+                    consume(data)
+                }
             }
         }
-        standardError.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty == false {
-                errorBuffer.append(data)
-            }
+        read(output, consume: onOutput)
+        read(errors, consume: onError)
+        process.terminationHandler = { events.continuation.yield(.exit($0.terminationStatus)) }
+        defer {
+            output.fileHandleForReading.readabilityHandler = nil
+            errors.fileHandleForReading.readabilityHandler = nil
+            events.continuation.finish()
         }
-
-        let terminationStatus: Int32
+        try process.run()
         do {
-            terminationStatus = try await runAndWaitForTermination(process)
+            try onStart(process)
+            var openPipes = 2
+            var status: Int32?
+            // Cancellation ends iteration even if a descendant still owns a writer.
+            for await event in events.stream {
+                try Task.checkCancellation()
+                switch event {
+                case .exit(let code): status = code
+                case .endOfFile: openPipes -= 1
+                }
+                if let status, openPipes == 0 { return status }
+            }
+            throw CancellationError()
         } catch {
-            standardOutput.fileHandleForReading.readabilityHandler = nil
-            standardError.fileHandleForReading.readabilityHandler = nil
+            if terminateOnError && process.isRunning { kill(process.processIdentifier, SIGKILL) }
             throw error
         }
-
-        standardOutput.fileHandleForReading.readabilityHandler = nil
-        standardError.fileHandleForReading.readabilityHandler = nil
-        try? standardOutput.fileHandleForWriting.close()
-        try? standardError.fileHandleForWriting.close()
-        if let remainingOutput = try? standardOutput.fileHandleForReading.readToEnd() {
-            outputBuffer.append(remainingOutput)
-        }
-        if let remainingError = try? standardError.fileHandleForReading.readToEnd() {
-            errorBuffer.append(remainingError)
-        }
-
-        return CaptureResult(
-            terminationStatus: terminationStatus,
-            standardOutput: outputBuffer.data,
-            standardError: errorBuffer.data
-        )
     }
 
     nonisolated static func runAndWaitForTermination(_ process: Process) async throws -> Int32 {

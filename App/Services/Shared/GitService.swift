@@ -48,16 +48,13 @@ final class GitService: Sendable {
     /// - Parameter path: 项目路径
     /// - Returns: (文件数量, 是否有更改)
     nonisolated func getWorkingDirectoryStatus(at path: String) -> (fileCount: Int, hasChanges: Bool) {
-        do {
-            let repository = try Repository.open(at: URL(fileURLWithPath: path))
-            let entries = try repository.status()
-            return (fileCount: entries.count, hasChanges: !entries.isEmpty)
-        } catch {
-            // 无法在 nonisolated 方法中调用 LogService，使用 print 记录错误
-            print("⚠️ [GitService] 获取工作目录状态失败: \(error.localizedDescription)")
-        }
+        let count = (try? workingDirectoryFileCount(at: path)) ?? 0
+        return (count, count > 0)
+    }
 
-        return (fileCount: 0, hasChanges: false)
+    nonisolated func workingDirectoryFileCount(at path: String) throws -> Int {
+        let repository = try Repository.open(at: URL(fileURLWithPath: path))
+        return try repository.status().count
     }
 
     /// 放弃工作目录的所有更改
@@ -96,10 +93,13 @@ final class GitService: Sendable {
     ///   - path: 项目路径
     ///   - branch: 目标分支名称
     /// - Returns: 操作结果
-    nonisolated func switchBranch(at path: String, to branch: String) -> Result<Void, ProjectServiceError> {
+    nonisolated func switchBranch(at path: String, to branch: String, expectedCommit: OID) -> Result<Void, ProjectServiceError> {
         do {
             let repository = try Repository.open(at: URL(fileURLWithPath: path))
             let targetBranch = try repository.branch.get(named: branch, type: .local)
+            guard targetBranch.target.id == expectedCommit else {
+                return .failure(.invalidConfiguration(AppLocalized("error.git.branch_changed")))
+            }
             try repository.switch(to: targetBranch)
             return .success(())
         } catch {
@@ -107,134 +107,131 @@ final class GitService: Sendable {
         }
     }
 
-    /// 清理缓存
-    /// - Parameters:
-    ///   - path: 项目路径
-    ///   - command: 清理命令
-    /// - Returns: 操作结果
-    nonisolated func cleanCache(at path: String, command: String) -> Result<Void, ProjectServiceError> {
-        let trimmedCommand = command.trimmingCharacters(in: .whitespaces)
+    enum CacheCleanup {
+        case removeCaches([String])
+        case tool(URL, [String])
 
-        // 如果命令为空，直接返回成功（不需要清理）
-        guard !trimmedCommand.isEmpty else {
-            return .success(())
-        }
-
-        // 验证命令安全性：使用基于模式的验证
-        guard isCleanCommandSafe(trimmedCommand) else {
-            return .failure(.gitOperationFailed(
-                operation: AppLocalized("operation.git.clean_cache"),
-                reason: AppLocalizedFormat("error.git.command_not_allowed", command)
-            ))
-        }
-
-        let task = Process()
-        task.currentDirectoryURL = URL(fileURLWithPath: path)
-        task.executableURL = URL(fileURLWithPath: "/bin/bash")
-        task.arguments = ["-c", trimmedCommand]
-
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
-        task.standardOutput = outputPipe
-        task.standardError = errorPipe
-
-        do {
-            let terminationStatus = try ProcessUtils.runAndWaitForTerminationSync(task, errorDomain: "GitService")
-
-            if terminationStatus == 0 {
-                return .success(())
-            } else {
-                let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-                let error = String(data: errorData, encoding: .utf8) ?? AppLocalized("error.git.clean_cache_failed")
-                // 不在这里记录日志，由调用方负责
-                return .failure(.gitOperationFailed(operation: AppLocalized("operation.git.clean_cache"), reason: error))
+        nonisolated func run(at path: String) async throws {
+            let task = Process()
+            task.currentDirectoryURL = URL(fileURLWithPath: path)
+            let executable: URL
+            switch self {
+            case .removeCaches(let targets):
+                try Self.validateTargets(targets, at: path)
+                executable = URL(fileURLWithPath: "/bin/rm")
+                task.arguments = ["-rf"] + targets
+            case .tool(let url, let arguments):
+                executable = url
+                task.arguments = arguments
             }
-        } catch {
-            // 不在这里记录日志，由调用方负责
-            return .failure(.gitOperationFailed(operation: AppLocalized("operation.git.clean_cache"), reason: error.localizedDescription))
+            task.executableURL = executable
+            let result = try await ProcessUtils.runAndCapture(task)
+            if result.terminationStatus != 0 {
+                let output = String(decoding: result.standardError + result.standardOutput, as: UTF8.self)
+                throw ProjectServiceError.gitOperationFailed(operation: AppLocalized("operation.git.clean_cache"),
+                                                            reason: output.isEmpty ? AppLocalizedFormat("error.process.command_exit", executable.lastPathComponent, result.terminationStatus) : output)
+            }
+        }
+
+        nonisolated static func validateTargets(_ targets: [String], at path: String) throws {
+            let root = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+            for target in targets {
+                let parent = root.appendingPathComponent(target).deletingLastPathComponent().resolvingSymlinksInPath()
+                guard DevServerProjectMatcher.belongs(serverPath: parent.path, toProjectPath: root.path) else {
+                    throw ProjectServiceError.invalidConfiguration(AppLocalizedFormat("error.git.command_not_allowed", target))
+                }
+            }
         }
     }
 
-    /// 验证清理命令的安全性
-    /// - Parameter command: 要验证的命令
-    /// - Returns: 命令是否安全
-    nonisolated private func isCleanCommandSafe(_ command: String) -> Bool {
-        // 危险字符和模式检查
-        let dangerousPatterns = [
-            "|",      // 管道
-            ";",      // 命令分隔符
-            "&",      // 后台执行
-            "$(",     // 命令替换
-            "`",      // 命令替换
-            ">",      // 重定向
-            "<",      // 重定向
-            "~",      // 家目录（防止删除家目录）
-            "..",     // 上级目录（防止删除父目录）
-            "sudo",   // 提权
-            "chmod",  // 修改权限
-            "chown",  // 修改所有者
-        ]
+    struct BranchCleanup {
+        let target: OID
+        let before: CacheCleanup?
+        let after: CacheCleanup?
+    }
 
-        // 检查是否包含危险模式
-        for pattern in dangerousPatterns {
-            if command.contains(pattern) {
-                return false
+    nonisolated func branchCleanup(at path: String, branch: String, command: String) async throws -> BranchCleanup {
+        let repo = try Repository.open(at: URL(fileURLWithPath: path))
+        let target = try repo.branch.get(named: branch, type: .local).target
+        let words = command.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return BranchCleanup(target: target.id, before: nil, after: nil) }
+        guard let commit = target as? Commit else { throw CocoaError(.fileReadCorruptFile) }
+        var tree = try commit.tree
+        let root = URL(fileURLWithPath: ProjectPath.canonical(try repo.workingDirectory.path)).pathComponents
+        let directory = URL(fileURLWithPath: ProjectPath.canonical(path)).pathComponents
+        var targetDirectories = [tree]
+        for component in directory.dropFirst(root.count) {
+            guard let entry = tree.entries.first(where: { $0.name == component && $0.type == .tree }) else {
+                throw ProjectServiceError.pathNotFound(path)
             }
+            tree = try repo.show(id: entry.id)
+            targetDirectories.append(tree)
         }
-
-        // 只允许 rm 命令，且必须有 -rf 参数
-        guard command.hasPrefix("rm -rf ") || command.hasPrefix("rm -fr ") else {
-            return false
-        }
-
-        // 提取要删除的路径
-        let pathPart = command.replacingOccurrences(of: "rm -rf ", with: "")
-            .replacingOccurrences(of: "rm -fr ", with: "")
-            .trimmingCharacters(in: .whitespaces)
-
-        // 路径不能为空
-        guard !pathPart.isEmpty else {
-            return false
-        }
-
-        // 分割多个路径（用空格分隔）
-        let paths = pathPart.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
-
-        // 验证每个路径
-        for path in paths {
-            // 路径必须是相对路径（不能以 / 开头）
-            guard !path.hasPrefix("/") else {
-                return false
+        if isCleanCommandSafe(words) {
+            let targets = Array(words.dropFirst(2))
+            try CacheCleanup.validateTargets(targets, at: path)
+            let plan = CacheCleanup.removeCaches(targets)
+            for name in words.dropFirst(2) where name.contains("/") {
+                let parent = String(name.prefix { $0 != "/" })
+                if tree.entries.contains(where: { $0.name == parent && $0.mode == .symlink }) {
+                    throw ProjectServiceError.invalidConfiguration(AppLocalizedFormat("error.git.command_not_allowed", command))
+                }
             }
-
-            // 路径不能包含危险字符
-            guard !path.contains("*") && !path.contains("?") else {
-                return false
-            }
-
-            // 路径必须是常见的构建输出目录
-            let allowedDirectories = [
-                "dist",
-                "build",
-                ".next",
-                "node_modules/.cache",
-                ".cache",
-                "out",
-                "target",
-                ".turbo",
-                ".nuxt",
-                ".output",
-                "coverage",
-                ".vite",
-                ".parcel-cache"
-            ]
-
-            guard allowedDirectories.contains(path) else {
-                return false
-            }
+            return BranchCleanup(target: target.id, before: plan, after: plan)
         }
+        try validateScriptCommand(words)
+        let manifestURL = URL(fileURLWithPath: path).appendingPathComponent("package.json")
+        let current: PackageManifest?
+        do { current = try JSONDecoder().decode(PackageManifest.self, from: Data(contentsOf: manifestURL)) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { current = nil }
+        var incoming: PackageManifest?
+        if let entry = tree.entries.first(where: { $0.name == "package.json" }) {
+            guard entry.mode == .blob || entry.mode == .blobExecutable else { throw CocoaError(.fileReadCorruptFile) }
+            let blob: Blob = try repo.show(id: entry.id)
+            incoming = try JSONDecoder().decode(PackageManifest.self, from: blob.content)
+        }
+        var folder = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        var currentManager: ProjectPackageManager?
+        var targetManager: ProjectPackageManager?
+        for directoryTree in targetDirectories.reversed() {
+            currentManager = currentManager ?? ProjectPackageManager.fromLockfile {
+                FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path)
+            }
+            targetManager = targetManager ?? ProjectPackageManager.fromLockfile { name in
+                directoryTree.entries.contains { $0.name == name }
+            }
+            folder.deleteLastPathComponent()
+        }
+        let before = try await scriptPlan(at: path, manifest: current, fallbackTool: currentManager?.rawValue ?? words[0])
+        let after = try await scriptPlan(at: path, manifest: incoming, fallbackTool: targetManager?.rawValue ?? words[0])
+        return BranchCleanup(target: target.id, before: before, after: after)
+    }
 
-        return true
+    private nonisolated func validateScriptCommand(_ words: [String]) throws {
+        let allowed = [["npm", "run", "clean"], ["pnpm", "clean"], ["pnpm", "run", "clean"],
+                       ["yarn", "clean"], ["yarn", "run", "clean"], ["bun", "run", "clean"]]
+        guard allowed.contains(words) else {
+            throw ProjectServiceError.invalidConfiguration(AppLocalizedFormat("error.git.command_not_allowed", words.joined(separator: " ")))
+        }
+    }
+
+    private nonisolated func scriptPlan(at path: String, manifest: PackageManifest?, fallbackTool: String) async throws -> CacheCleanup? {
+        guard let manifest, manifest.nonemptyScriptNames.contains("clean") else { return nil }
+        let contract = manifest.packageManager?.components(separatedBy: "@").first
+        let tool = contract ?? fallbackTool
+        guard let manager = ProjectPackageManager(rawValue: tool) else {
+            throw ProjectServiceError.invalidConfiguration(AppLocalizedFormat("error.git.command_not_allowed", tool))
+        }
+        let shell = ShellExecutionEnvironment.shellURL()
+        try await CacheCleanup.tool(shell, ShellExecutionEnvironment.arguments(for: "command -v " + manager.rawValue)).run(at: path)
+        return CacheCleanup.tool(shell, ShellExecutionEnvironment.arguments(for: manager.runCommand("clean")))
+    }
+
+    private nonisolated func isCleanCommandSafe(_ words: [String]) -> Bool {
+        let allowed = ["dist", "build", ".next", "node_modules/.cache", ".cache", "out", "target",
+                       ".turbo", ".nuxt", ".output", "coverage", ".vite", ".parcel-cache"]
+        return words.count > 2 && words[0] == "rm" && ["-rf", "-fr"].contains(words[1])
+            && words.dropFirst(2).allSatisfy(allowed.contains)
     }
 
     // MARK: - Private Helper Methods

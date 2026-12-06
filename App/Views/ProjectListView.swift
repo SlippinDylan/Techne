@@ -66,7 +66,14 @@ struct ProjectListView: View {
                 .padding(AppConfig.UI.extraLargePadding)
 
             // 可滚动的内容区域
-            if filteredProjects.isEmpty {
+            if let error = projectService.persistenceError {
+                Label(AppLocalizedFormat(projectService.loadOrMigrationError == nil
+                                         ? "error.project.save_warning" : "error.project.load_warning", error.localizedDescription),
+                      systemImage: "exclamationmark.triangle")
+                    .textSelection(.enabled)
+                    .padding(.horizontal)
+            }
+            if filteredProjects.isEmpty && projectService.persistenceError == nil {
                 emptyStateView
             } else {
                 contentView
@@ -91,7 +98,10 @@ struct ProjectListView: View {
         ) {
             Button("移除", role: .destructive) {
                 if let project = projectToRemove {
-                    projectService.removeProject(project)
+                    if case .failure(let error) = projectService.removeProject(project) {
+                        errorMessage = error.localizedDescription
+                        showingError = true
+                    }
                 }
             }
         } message: {
@@ -293,13 +303,8 @@ struct ProjectListView: View {
     }
 
     private func switchBranch(for project: Project, to branch: String) {
-        let wasRunning = project.isRunning || (projectType == .devServer && findRelatedServer(for: project) != nil)
         Task {
-            if projectType == .miniApp && project.isRunning {
-                _ = await projectService.stopServer(for: project)
-            }
-            let autoStart = projectType == .devServer ? wasRunning : false
-            let result = await projectService.switchBranch(at: project.path, to: branch, autoStart: autoStart)
+            let result = await projectService.switchBranch(at: project.path, to: branch, autoStart: projectType == .devServer)
             switch result {
             case .success: break
             case .failure(let error):

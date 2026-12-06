@@ -111,22 +111,8 @@ final class ProcessService: Sendable {
         return false
     }
 
-    /// 停止进程（通过进程组高效停止）
-    func stopProcess(pid: Int32) async -> Result<Void, ProjectServiceError> {
-        let pgid = runtime.processGroupID(pid)
-        if pgid > 0 {
-            return await stopProcessGroup(
-                processGroupID: pgid,
-                verificationPIDs: await verificationPIDsForProcessGroup(processGroupID: pgid, fallbackPID: pid),
-                fallbackPIDs: [pid]
-            )
-        }
-
-        return await stopSingleProcess(pid: pid)
-    }
-
-    func stopProjectProcesses(for project: Project) async -> Result<Void, ProjectServiceError> {
-        let result = await stopAllProjectProcessesIfPresent(for: project)
+    func stopProjectProcesses(for project: Project, managedProjectPaths: [String]) async -> Result<Void, ProjectServiceError> {
+        let result = await stopAllProjectProcessesIfPresent(for: project, managedProjectPaths: managedProjectPaths)
         switch result {
         case .success(.stopped):
             return .success(())
@@ -139,6 +125,7 @@ final class ProcessService: Sendable {
 
     func stopAllProjectProcessesIfPresent(
         for project: Project,
+        managedProjectPaths: [String],
         using snapshots: [ProjectProcessSnapshot]? = nil
     ) async -> Result<ProjectProcessStopOutcome, ProjectServiceError> {
         let processSnapshots = if let snapshots {
@@ -148,7 +135,8 @@ final class ProcessService: Sendable {
         }
         guard let runtimeMatch = ProjectRuntimeProcessMatcher.matches(
             for: project,
-            in: processSnapshots
+            in: processSnapshots,
+            managedProjectPaths: managedProjectPaths
         ) else {
             return .success(.notFound)
         }
@@ -156,19 +144,14 @@ final class ProcessService: Sendable {
         var failureMessages: [String] = []
 
         for processGroupID in runtimeMatch.processGroupIDs {
-            let verificationPIDs = processSnapshots
-                .filter { $0.processGroupID == processGroupID }
-                .map(\.pid)
-            let fallbackPIDs = processSnapshots
-                .filter {
-                    $0.processGroupID == processGroupID &&
-                        ProjectProcessScope.contains(process: $0, projectRootPath: project.path)
-                }
-                .map(\.pid)
+            let candidates = processSnapshots.filter {
+                $0.processGroupID == processGroupID && ProjectRuntimeProcessMatcher.owns(
+                    $0, projectPath: project.path, managedProjectPaths: managedProjectPaths
+                )
+            }
             let result = await stopProcessGroup(
-                processGroupID: processGroupID,
-                verificationPIDs: verificationPIDs,
-                fallbackPIDs: fallbackPIDs
+                processGroupID, candidates: candidates.map(\.pid),
+                projectPath: project.path, managedProjectPaths: managedProjectPaths
             )
             if case .failure(let error) = result {
                 failureMessages.append(AppLocalizedFormat("error.process.group_failure", processGroupID, error.localizedDescription))
@@ -183,63 +166,29 @@ final class ProcessService: Sendable {
     }
 
     private func stopProcessGroup(
-        processGroupID: Int32,
-        verificationPIDs: [Int32],
-        fallbackPIDs: [Int32]
+        _ groupID: Int32, candidates: [Int32], projectPath: String, managedProjectPaths: [String]
     ) async -> Result<Void, ProjectServiceError> {
-        if processGroupID == getpgrp() {
-            for pid in fallbackPIDs {
-                let result = await stopSingleProcess(pid: pid)
-                if case .failure = result {
-                    return result
-                }
+        var targets = Set(candidates)
+        for (signal, attempts) in [(SIGINT, 6), (SIGTERM, 4), (SIGKILL, 2)] {
+            let members = Set(await runtime.processIDsInGroup(groupID))
+            var owned = Set<Int32>()
+            for pid in members.union(targets) {
+                guard let current = await runtime.processSnapshotForPID(pid),
+                      current.processGroupID == groupID,
+                      ProjectRuntimeProcessMatcher.owns(current, projectPath: projectPath, managedProjectPaths: managedProjectPaths)
+                else { continue }
+                owned.insert(pid)
             }
-            return .success(())
+            if !members.isEmpty, groupID > 1, groupID != getpgrp(), members == owned,
+               Set(await runtime.processIDsInGroup(groupID)) == members {
+                runtime.sendSignalToProcessGroup(groupID, signal)
+            } else {
+                for pid in owned where runtime.processGroupID(pid) == groupID { runtime.sendSignalToProcess(pid, signal) }
+            }
+            targets.formUnion(owned)
+            if await waitUntilProcessesStop(Array(targets), attempts: attempts) { return .success(()) }
         }
-
-        runtime.sendSignalToProcessGroup(processGroupID, SIGINT)
-        if await waitUntilProcessesStop(verificationPIDs, attempts: 6) {
-            return .success(())
-        }
-
-        runtime.sendSignalToProcessGroup(processGroupID, SIGTERM)
-        if await waitUntilProcessesStop(verificationPIDs, attempts: 4) {
-            return .success(())
-        }
-
-        runtime.sendSignalToProcessGroup(processGroupID, SIGKILL)
-        if await waitUntilProcessesStop(verificationPIDs, attempts: 2) == false {
-            return .failure(.processStopFailed(AppLocalizedFormat("error.process.group_force_stop_failed", processGroupID)))
-        }
-
-        return .success(())
-    }
-
-    private func stopSingleProcess(pid: Int32) async -> Result<Void, ProjectServiceError> {
-        runtime.sendSignalToProcess(pid, SIGINT)
-        if await waitUntilProcessesStop([pid], attempts: 6) {
-            return .success(())
-        }
-
-        runtime.sendSignalToProcess(pid, SIGTERM)
-        if await waitUntilProcessesStop([pid], attempts: 4) {
-            return .success(())
-        }
-
-        runtime.sendSignalToProcess(pid, SIGKILL)
-        if await waitUntilProcessesStop([pid], attempts: 2) == false {
-            return .failure(.processStopFailed(AppLocalizedFormat("error.process.stop_failed", pid)))
-        }
-
-        return .success(())
-    }
-
-    private func verificationPIDsForProcessGroup(
-        processGroupID: Int32,
-        fallbackPID: Int32
-    ) async -> [Int32] {
-        let processIDs = await runtime.processIDsInGroup(processGroupID)
-        return processIDs.isEmpty ? [fallbackPID] : processIDs
+        return .failure(.processStopFailed(AppLocalizedFormat("error.process.group_force_stop_failed", groupID)))
     }
 
     private func anyProcessRunning(in processIDs: [Int32]) async -> Bool {

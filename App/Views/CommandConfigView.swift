@@ -13,9 +13,14 @@ struct CommandConfigView: View {
     @State private var showingEditConfig: CommandConfig? = nil
     @State private var showingDeleteAlert: CommandConfig? = nil
 
+    @State private var deletionError: String?
+
     var body: some View {
         VStack(spacing: 0) {
-            if commandConfigService.configs.isEmpty {
+            if let error = deletionError ?? commandConfigService.persistenceError?.localizedDescription {
+                Label(error, systemImage: "exclamationmark.triangle").textSelection(.enabled)
+            }
+            if commandConfigService.configs.isEmpty && commandConfigService.persistenceError == nil {
                 emptyStateView
             } else {
                 contentView
@@ -26,33 +31,20 @@ struct CommandConfigView: View {
             showingAddConfig = true
         }
         .sheet(isPresented: $showingAddConfig) {
-            CommandConfigEditSheet(
-                config: nil,
-                onSave: { config in
-                    _ = commandConfigService.addConfig(config)
-                    showingAddConfig = false
-                }
-            )
+            CommandConfigEditSheet(config: nil) { config in commandConfigService.addConfig(config).map { _ in () } }
         }
         .sheet(item: $showingEditConfig) { config in
-            CommandConfigEditSheet(
-                config: config,
-                onSave: { updatedConfig in
-                    switch commandConfigService.updateConfig(updatedConfig) {
-                    case .success:
-                        showingEditConfig = nil
-                    case .failure(let error):
-                        LogService.shared.error(AppLocalizedFormat("更新配置失败: %@", error.localizedDescription), category: AppLocalized("命令配置"))
-                    }
-                }
-            )
+            CommandConfigEditSheet(config: config, onSave: commandConfigService.updateConfig)
         }
         .alert(item: $showingDeleteAlert) { config in
             Alert(
                 title: Text("确认删除"),
                 message: Text(AppLocalizedFormat("确定要删除配置 \"%@\" 吗？此操作不可撤销。", config.name)),
                 primaryButton: .destructive(Text("删除")) {
-                    commandConfigService.removeConfig(config)
+                    switch commandConfigService.removeConfig(config) {
+                    case .success: deletionError = nil
+                    case .failure(let error): deletionError = error.localizedDescription
+                    }
                 },
                 secondaryButton: .cancel()
             )

@@ -68,71 +68,48 @@ class ProjectOperationsManager {
         projectName: String,
         category: String,
         cleanCommand: String,
-        stopProcess: () async -> Result<Void, ProjectServiceError>,
-        startProcess: () -> Result<Void, ProjectServiceError>,
+        isCurrent: () -> Bool,
+        stopProcess: () async -> Result<Bool, ProjectServiceError>,
+        startProcess: () async -> Result<Void, ProjectServiceError>,
         autoStart: Bool,
-        onStatusUpdate: ((Int) -> Void)? = nil
+        onBranchChanged: () -> Result<Void, ProjectServiceError>,
+        onStatusUpdate: (Int) -> Void
     ) async -> Result<Void, ProjectServiceError> {
         AppLogInfo(AppLocalizedFormat("log.git.switching_branch", projectName, branch), category: category)
-
-        // 1. 在后台线程检查工作区状态
-        let workingDirStatus = await Task.detached(priority: .userInitiated) {
-            GitService.shared.getWorkingDirectoryStatus(at: path)
-        }.value
-
-        if workingDirStatus.hasChanges {
-            let errorMsg = AppLocalizedFormat("error.git.uncommitted_files", Int64(workingDirStatus.fileCount))
-            AppLogError(AppLocalizedFormat("log.git.branch_switch_blocked", projectName, errorMsg), category: category)
-            onStatusUpdate?(workingDirStatus.fileCount)
-            return .failure(.gitOperationFailed(operation: AppLocalized("operation.git.switch_branch"), reason: errorMsg))
-        }
-
-        // 2. 停止进程 (本身已是异步方法)
-        let stopResult = await stopProcess()
-        if case .failure(let error) = stopResult {
-            AppLogWarning(AppLocalizedFormat("log.process.stop_warning", error.localizedDescription), category: category)
-        }
-
-        try? await Task.sleep(nanoseconds: UInt64(AppConfig.Process.startupDelay * 1_000_000_000))
-
-        // 3. 在后台线程执行前置清理
-        let cleanResultBefore = await Task.detached(priority: .userInitiated) {
-            GitService.shared.cleanCache(at: path, command: cleanCommand)
-        }.value
-        
-        if case .failure(let error) = cleanResultBefore {
-            AppLogError(AppLocalizedFormat("log.git.pre_cleanup_failed", projectName, error.localizedDescription), category: category)
-            return .failure(error)
-        }
-
-        // 4. 在后台线程执行分支切换 (git checkout)
-        let switchResult = await Task.detached(priority: .userInitiated) {
-            GitService.shared.switchBranch(at: path, to: branch)
-        }.value
-        
-        if case .failure(let error) = switchResult {
-            AppLogError(AppLocalizedFormat("log.git.switch_failed", projectName, error.localizedDescription), category: category)
-            return .failure(error)
-        }
-
-        // 5. 在后台线程执行后置清理
-        let cleanResultAfter = await Task.detached(priority: .userInitiated) {
-            GitService.shared.cleanCache(at: path, command: cleanCommand)
-        }.value
-        
-        if case .failure(let error) = cleanResultAfter {
-            AppLogError(AppLocalizedFormat("log.git.post_cleanup_failed", projectName, error.localizedDescription), category: category)
-            return .failure(error)
-        }
-
-        AppLogSuccess(AppLocalizedFormat("log.git.branch_switch_completed", projectName, branch), category: category)
-
-        if autoStart {
-            if case .failure(let error) = startProcess() {
-                return .failure(error)
+        let git = GitService.shared
+        var needsRecoveryStart = false
+        do {
+            let count = try await Task.detached { try git.workingDirectoryFileCount(at: path) }.value
+            guard isCurrent() else { return .failure(.pathNotFound(path)) }
+            onStatusUpdate(count)
+            guard count == 0 else {
+                throw ProjectServiceError.gitOperationFailed(operation: AppLocalized("operation.git.switch_branch"),
+                                                            reason: AppLocalizedFormat("error.git.uncommitted_files", Int64(count)))
             }
+            let cleanup = try await git.branchCleanup(at: path, branch: branch, command: cleanCommand)
+            guard isCurrent() else { return .failure(.pathNotFound(path)) }
+            let wasRunning = try await stopProcess().get()
+            guard isCurrent() else { return .failure(.pathNotFound(path)) }
+            needsRecoveryStart = wasRunning
+            try await cleanup.before?.run(at: path)
+            guard isCurrent() else { return .failure(.pathNotFound(path)) }
+            try await Task.detached { git.switchBranch(at: path, to: branch, expectedCommit: cleanup.target) }.value.get()
+            guard isCurrent() else { return .failure(.pathNotFound(path)) }
+            try onBranchChanged().get()
+            try await cleanup.after?.run(at: path)
+            guard isCurrent() else { return .failure(.pathNotFound(path)) }
+            needsRecoveryStart = false
+            if wasRunning && autoStart { try await startProcess().get() }
+            AppLogSuccess(AppLocalizedFormat("log.git.branch_switch_completed", projectName, branch), category: category)
+            return .success(())
+        } catch {
+            if needsRecoveryStart, isCurrent(), case .failure(let recovery) = await startProcess() {
+                return .failure(.gitOperationFailed(operation: AppLocalized("operation.git.switch_branch"),
+                    reason: AppLocalizedFormat("error.git.restart_after_failure", error.localizedDescription, recovery.localizedDescription)))
+            }
+            AppLogError(AppLocalizedFormat("log.git.switch_failed", projectName, error.localizedDescription), category: category)
+            return .failure(error as? ProjectServiceError ?? .gitOperationFailed(operation: AppLocalized("operation.git.switch_branch"),
+                                                                                reason: error.localizedDescription))
         }
-
-        return .success(())
     }
 }
