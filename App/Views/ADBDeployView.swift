@@ -11,6 +11,12 @@ import UniformTypeIdentifiers
 
 struct ADBDeployView: View {
     @Bindable var viewModel: ADBDeployViewModel
+    @State private var destructiveTarget: DeploymentTarget?
+    private struct DeploymentTarget: Identifiable {
+        let id = UUID()
+        let serial: String
+        let apk: URL
+    }
     private let deployControlOuterHeight: CGFloat = 40
 
     var body: some View {
@@ -25,6 +31,16 @@ struct ADBDeployView: View {
         }
         .padding(24)
         .navigationTitle("安卓应用部署")
+        .alert(item: $destructiveTarget) { target in
+            Alert(title: Text("deploy.erase.action"),
+                  message: Text(AppLocalizedFormat("deploy.erase.confirm", target.apk.lastPathComponent, target.serial)),
+                  primaryButton: .destructive(Text("deploy.erase.action")) {
+                      Task {
+                          guard viewModel.selectedSerial == target.serial, viewModel.selectedAPK?.url == target.apk else { return }
+                          await viewModel.deploy(clearingData: true)
+                      }
+                  }, secondaryButton: .cancel(Text("取消")))
+        }
         .onAppear { viewModel.startPolling() }
         .onDisappear { viewModel.stopPolling() }
     }
@@ -34,6 +50,16 @@ struct ADBDeployView: View {
         VStack(alignment: .leading, spacing: 12) {
             sectionHeader("设备状态", systemImage: "macbook.and.iphone")
 
+            if viewModel.devices.count > 1 {
+                Picker("deploy.device.choose", selection: $viewModel.selectedSerial) {
+                    Text("deploy.device.choose").tag(nil as String?)
+                    ForEach(viewModel.devices, id: \.serial) { device in
+                        Text(verbatim: "\(device.model) (\(device.serial))").tag(Optional(device.serial))
+                    }
+                }
+                .disabled(viewModel.isDeploying)
+            }
+            if let error = viewModel.deviceError { Text(verbatim: error).foregroundStyle(.red) }
             GroupBox {
                 HStack(spacing: 20) {
                     Image(systemName: "iphone.gen3")
@@ -54,7 +80,7 @@ struct ADBDeployView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         }
-                    } else {
+                    } else if viewModel.devices.isEmpty && viewModel.deviceError == nil {
                         Text("未检测到设备，请检查 USB 连接并确保开启开发者模式")
                             .foregroundStyle(.secondary)
                     }
@@ -112,13 +138,14 @@ struct ADBDeployView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
+                .disabled(viewModel.isDeploying)
 
                 CleanMyMacButton(
                     title: AppLocalized("立即部署"),
                     icon: "arrow.down.doc.fill",
                     action: {
                         guard canDeploy else { return }
-                        viewModel.deploy()
+                        Task { await viewModel.deploy() }
                     },
                     style: .primary,
                     isDestructive: false
@@ -126,18 +153,19 @@ struct ADBDeployView: View {
                 .disabled(!canDeploy)
             }
 
+            Button("deploy.erase.action", role: .destructive) {
+                if let serial = viewModel.selectedSerial, let apk = viewModel.selectedAPK {
+                    destructiveTarget = DeploymentTarget(serial: serial, apk: apk.url)
+                }
+            }
+            .disabled(!canDeploy)
+
             if viewModel.status != .idle {
                 VStack(spacing: 8) {
                     HStack {
                         Text(deploymentStatusDescription)
                             .font(.caption)
                         Spacer()
-                        if case .failure = viewModel.status {
-                            Button("重置") { viewModel.status = .idle }
-                                .buttonStyle(.glass)
-                                .buttonBorderShape(.capsule)
-                                .controlSize(.small)
-                        }
                     }
 
                     ProgressView(value: progressValue)
@@ -198,7 +226,7 @@ struct ADBDeployView: View {
     private var canDeploy: Bool {
         viewModel.device != nil &&
         viewModel.selectedAPK != nil &&
-        (viewModel.status == .idle || viewModel.status == .success)
+        !viewModel.isDeploying
     }
 
     private var deploymentStatusDescription: String {

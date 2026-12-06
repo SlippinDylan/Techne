@@ -287,6 +287,28 @@
         }
       }
     },
+    "deploy.device.choose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a device"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择设备"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇裝置"
+          }
+        }
+      }
+    },
     "deploy.device.unknown": {
       "localizations": {
         "en": {
@@ -305,6 +327,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "未知裝置"
+          }
+        }
+      }
+    },
+    "deploy.erase.action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uninstall, erase data and install"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卸载并清除数据后安装"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解除安裝並清除資料後安裝"
+          }
+        }
+      }
+    },
+    "deploy.erase.confirm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installing %@ will permanently erase this app’s data on device %@. Continue?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装 %@ 将永久清除设备 %@ 上该应用的数据。要继续吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安裝 %@ 將永久清除裝置 %@ 上該 App 的資料。要繼續嗎？"
           }
         }
       }
@@ -507,6 +573,28 @@
         }
       }
     },
+    "error.adb.command_failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ exited with code %d. %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已退出，退出码为 %d。%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已結束，結束代碼為 %d。%@"
+          }
+        }
+      }
+    },
     "error.adb.install_failed": {
       "localizations": {
         "en": {
@@ -551,6 +639,28 @@
         }
       }
     },
+    "error.adb.invalid_package": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The APK does not contain a valid package name."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK 中没有有效的包名。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "APK 中沒有有效的套件名稱。"
+          }
+        }
+      }
+    },
     "error.adb.monkey_failed": {
       "localizations": {
         "en": {
@@ -569,6 +679,160 @@
           "stringUnit": {
             "state": "translated",
             "value": "Monkey 啟動阶段返回失敗"
+          }
+        }
+      }
+    },
+    "error.adb.not_found": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ADB was not found. Install Android SDK Platform-Tools."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到 adb。请安装 Android SDK Platform-Tools。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到 adb。請安裝 Android SDK Platform-Tools。"
+          }
+        }
+      }
+    },
+    "error.adb.uninstall_failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ADB did not confirm the uninstall."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "adb 未确认卸载成功。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "adb 未確認解除安裝成功。"
+          }
+        }
+      }
+    },
+    "error.backup.duplicate_id": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup contains conflicting project or command configuration identifiers."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份中的项目或命令配置标识符存在冲突。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "備份中的專案或命令設定識別碼發生衝突。"
+          }
+        }
+      }
+    },
+    "error.backup.invalid_version": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The backup is missing a valid format version."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份缺少有效的格式版本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "備份缺少有效的格式版本。"
+          }
+        }
+      }
+    },
+    "error.backup.recovery_pending": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An import needs review. Close Techne and compare the pre-import copy at %@ with %@ and the saved projects. Restore the copy if needed, then move it out of the data folder and reopen Techne."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次导入有待核对。请关闭 Techne，对照导入前副本 %@、当前配置 %@ 和已保存的项目。必要时用副本还原配置，再将副本移出数据目录，重新打开 Techne。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次匯入有待核對。請關閉 Techne，比對匯入前副本 %@、目前設定 %@ 和已儲存的專案。必要時用副本還原設定，再將副本移出資料目錄，重新開啟 Techne。"
+          }
+        }
+      }
+    },
+    "error.backup.rollback_failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project write failed (%@). Restoring command configurations also failed (%@). Close Techne, move the pre-import copy %@ back to %@, then reopen Techne."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目写入失败（%@），恢复命令配置也失败（%@）。请关闭 Techne，将导入前副本 %@ 移回 %@，然后重新打开 Techne。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "專案寫入失敗（%@），還原命令設定也失敗（%@）。請關閉 Techne，將匯入前副本 %@ 移回 %@，再重新開啟 Techne。"
+          }
+        }
+      }
+    },
+    "error.backup.schema_version": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported backup schema version %lld."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支持的备份格式版本 %lld。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支援的備份格式版本 %lld。"
           }
         }
       }
@@ -793,6 +1057,28 @@
         }
       }
     },
+    "error.git.branch_changed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The target branch changed during preparation. Try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目标分支在准备过程中发生了变化，请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目標分支在準備期間發生變更，請再試一次。"
+          }
+        }
+      }
+    },
     "error.git.clean_cache_failed": {
       "localizations": {
         "en": {
@@ -837,6 +1123,28 @@
         }
       }
     },
+    "error.git.restart_after_failure": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Restarting the previously running project also failed. %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 恢复此前运行的项目也失败了。%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 重新啟動先前執行的專案也失敗了。%@"
+          }
+        }
+      }
+    },
     "error.git.uncommitted_files": {
       "localizations": {
         "en": {
@@ -855,6 +1163,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "工作區有 %lld 個未提交的檔案，請先提交或捨棄變更"
+          }
+        }
+      }
+    },
+    "error.process.command_exit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ exited with code %d."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已退出，退出码为 %d。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已結束，結束代碼為 %d。"
           }
         }
       }
@@ -921,6 +1251,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "程式組 (%d) 強制停止無效，可能存在權限限制"
+          }
+        }
+      }
+    },
+    "error.process.group_not_isolated": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not start an isolated process group."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法创建独立进程组。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法建立獨立程序群組。"
           }
         }
       }
@@ -1189,6 +1541,50 @@
         }
       }
     },
+    "error.project.load_warning": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not load or migrate project data. Changes cannot be saved. %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目数据读取或迁移失败，已暂停保存。%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "專案資料讀取或移轉失敗，已暫停儲存。%@"
+          }
+        }
+      }
+    },
+    "error.project.operation_in_progress": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another project operation is in progress."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目操作正在进行，请稍后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "專案操作正在進行，請稍後再試。"
+          }
+        }
+      }
+    },
     "error.project.path_not_found": {
       "localizations": {
         "en": {
@@ -1361,6 +1757,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "請嘗試手動終止程式或重新啟動應用程式"
+          }
+        }
+      }
+    },
+    "error.project.save_warning": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save project data. %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "项目数据保存失败。%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "專案資料儲存失敗。%@"
           }
         }
       }

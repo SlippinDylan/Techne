@@ -59,74 +59,90 @@ struct APKFile: Sendable {
 @MainActor
 @Observable
 final class ADBDeployViewModel {
-    // MARK: - State
-    
-    var device: ADBDevice?
-    var selectedAPK: APKFile?
-    var status: DeployStatus = .idle
-    var terminalOutput: String = ""
-    var isPolling: Bool = false
-    
-    private var currentSuccessFlag: Bool = false
+    private(set) var devices: [ADBDevice] = []
+    var selectedSerial: String?
+    var device: ADBDevice? { devices.first { $0.serial == selectedSerial } }
+    private(set) var deviceError: String?
+    private(set) var selectedAPK: APKFile?
+    private(set) var status: DeployStatus = .idle
+    var terminalOutput = ""
     private var pollingTask: Task<Void, Never>?
-    
-    init() {
-        startPolling()
+    private let environment: [String: String]
+
+    private let log: LogService
+
+    init(environment: [String: String] = ProcessInfo.processInfo.environment, log: LogService = .shared) {
+        self.log = log
+        self.environment = environment
     }
-    
-    // MARK: - Device Polling
-    
+
+    isolated deinit { pollingTask?.cancel() }
+
+    var isDeploying: Bool {
+        switch status {
+        case .idle, .failure, .success: false
+        default: true
+        }
+    }
+
     func startPolling() {
-        guard !isPolling else { return }
-        isPolling = true
-        
-        pollingTask = Task.detached(priority: .background) { [weak self] in
+        guard pollingTask == nil else { return }
+        pollingTask = Task { [weak self] in
             while !Task.isCancelled {
-                if let self = self {
-                    await self.updateDeviceInfo()
-                }
+                await self?.updateDeviceInfo()
                 try? await Task.sleep(for: .seconds(10))
             }
         }
     }
-    
+
     func stopPolling() {
         pollingTask?.cancel()
-        isPolling = false
+        pollingTask = nil
     }
-    
-    private func updateDeviceInfo() async {
+
+    func updateDeviceInfo() async {
         do {
-            let devicesOutput = try await self.executeADBCommand("adb devices")
-            let serial = parseSerial(from: devicesOutput)
-            
-            if serial.isEmpty {
-                self.device = nil
-                return
+            let adb = try adbURL()
+            let listing = try await run(adb, ["devices"])
+            try Task.checkCancellation()
+            var found: [ADBDevice] = []
+            var errors: [String] = []
+            for line in listing.split(whereSeparator: \.isNewline) {
+                let fields = line.split(whereSeparator: \.isWhitespace)
+                guard fields.count == 2, fields[1] == "device" else { continue }
+                let serial = String(fields[0])
+                var props: [String: String] = [:]
+                do {
+                    try Task.checkCancellation()
+                    let output = try await run(adb, ["-s", serial, "shell", "getprop"])
+                    for line in output.components(separatedBy: .newlines) {
+                        let parts = line.components(separatedBy: "]: [")
+                        if parts.count == 2, line.hasPrefix("["), line.hasSuffix("]") {
+                            props[String(parts[0].dropFirst())] = String(parts[1].dropLast())
+                        }
+                    }
+                } catch is CancellationError { return }
+                catch { errors.append(error.localizedDescription) }
+                found.append(ADBDevice(serial: serial, brand: props["ro.product.brand"] ?? "",
+                                       model: props["ro.product.model"] ?? "", androidVersion: props["ro.build.version.release"] ?? "",
+                                       sdkVersion: props["ro.build.version.sdk"] ?? ""))
             }
-            
-            let command = "adb -s \(serial) shell \"getprop ro.product.brand; getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.version.sdk\""
-            let infoOutput = try await self.executeADBCommand(command)
-            
-            let parts = infoOutput.components(separatedBy: .newlines).filter { !$0.isEmpty }
-            if parts.count >= 4 {
-                self.device = ADBDevice(
-                    serial: serial,
-                    brand: parts[0].trimmingCharacters(in: .whitespaces),
-                    model: parts[1].trimmingCharacters(in: .whitespaces),
-                    androidVersion: parts[2].trimmingCharacters(in: .whitespaces),
-                    sdkVersion: parts[3].trimmingCharacters(in: .whitespaces)
-                )
-            } else {
-                self.device = ADBDevice(serial: serial, brand: AppLocalized("deploy.device.unknown"), model: "", androidVersion: "", sdkVersion: "")
+            guard !Task.isCancelled else { return }
+            devices = found
+            if found.count == 1 {
+                selectedSerial = found[0].serial
+            } else if !found.contains(where: { $0.serial == selectedSerial }) {
+                selectedSerial = nil
             }
+            deviceError = errors.isEmpty ? nil : errors.joined(separator: "\n")
         } catch {
-            self.device = nil
+            guard !Task.isCancelled else { return }
+            devices = []
+            selectedSerial = nil
+            deviceError = error.localizedDescription
         }
     }
-    
-    // MARK: - Actions
-    
+
     func selectAPK() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
@@ -140,188 +156,149 @@ final class ADBDeployViewModel {
     }
 
     func selectAPKFile(at url: URL) {
-        guard url.pathExtension.lowercased() == "apk" else { return }
+        guard !isDeploying, url.pathExtension.lowercased() == "apk" else { return }
 
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
         let size = (attrs?[.size] as? Int64) ?? 0
         let date = (attrs?[.modificationDate] as? Date) ?? Date()
 
+        status = .idle
         selectedAPK = APKFile(url: url, name: url.lastPathComponent, size: size, modificationDate: date)
     }
     
-    /// 执行强力部署流 (真·安装)
-    func deploy() {
-        guard let apk = selectedAPK, let device = device else { return }
-
-        AppLogInfo(AppLocalizedFormat("log.adb.deployment_started", apk.name))
+    func deploy(clearingData: Bool = false) async {
+        guard !isDeploying, let apk = selectedAPK, let serial = device?.serial else { return }
+        status = .parsingAPK
         terminalOutput = AppLocalized("terminal.adb.deployment_started")
-        
-        Task {
+        log.info(AppLocalizedFormat("log.adb.deployment_started", apk.name))
+        do {
+            let adb = try adbURL()
+            let target = ["-s", serial]
+            let package = try await detectPackageName(at: apk.url)
+            terminalOutput += AppLocalizedFormat("terminal.adb.package_name_found", package)
+            let before = try await updateTime(adb: adb, serial: serial, package: package)
+            if clearingData {
+                let installed = try await run(adb, target + ["shell", "pm", "list", "packages", package])
+                if installed.split(whereSeparator: \.isNewline).contains("package:" + package) {
+                    status = .cleaning
+                    terminalOutput += AppLocalized("terminal.adb.uninstalling")
+                    let output = try await run(adb, target + ["uninstall", package])
+                    terminalOutput += output
+                    guard Self.didSucceed(output) else { throw failure(AppLocalized("error.adb.uninstall_failed")) }
+                }
+            }
+            status = .installing
+            terminalOutput += AppLocalized("terminal.adb.installing")
+            let install = try await run(adb, target + ["install", "-r", "-d", "-t", apk.url.path])
+            terminalOutput += install
+            guard Self.didSucceed(install) else { throw failure(AppLocalized("error.adb.install_failed")) }
+
+            let paths = try await run(adb, target + ["shell", "pm", "path", package])
+            guard paths.split(whereSeparator: \.isNewline).contains(where: { $0.hasPrefix("package:/") && $0.hasSuffix(".apk") }) else {
+                throw failure(AppLocalized("error.adb.install_not_applied"))
+            }
+            guard let after = try await updateTime(adb: adb, serial: serial, package: package),
+                  clearingData || before != after else {
+                throw failure(AppLocalized("error.adb.install_not_applied"))
+            }
+            terminalOutput += AppLocalizedFormat("terminal.adb.install_verified", after)
+            terminalOutput += paths
+            status = .launching
+            terminalOutput += AppLocalized("terminal.adb.launching")
+            let launched = try await run(adb, target + ["shell", "monkey", "-p", package, "-c", "android.intent.category.LAUNCHER", "1"])
+            terminalOutput += launched
+            status = .success
+            log.success(AppLocalizedFormat("log.adb.deployment_succeeded", apk.name))
+        } catch {
+            status = .failure(error.localizedDescription)
+            terminalOutput += AppLocalizedFormat("terminal.adb.fatal_error", error.localizedDescription)
+            log.error(AppLocalizedFormat("log.adb.deployment_failed", error.localizedDescription))
+        }
+    }
+
+    func clearTerminal() { terminalOutput = "" }
+
+    private func updateTime(adb: URL, serial: String, package: String) async throws -> String? {
+        let output = try await run(adb, ["-s", serial, "shell", "dumpsys", "package", package])
+        let prefix = "lastUpdateTime="
+        for line in output.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix(prefix), trimmed.count > prefix.count { return String(trimmed.dropFirst(prefix.count)) }
+        }
+        return nil
+    }
+
+    private static func didSucceed(_ output: String) -> Bool {
+        output.split(whereSeparator: \.isNewline).contains { $0.trimmingCharacters(in: .whitespaces) == "Success" }
+    }
+
+    private func detectPackageName(at apk: URL) async throws -> String {
+        var errors: [String] = []
+        for name in ["aapt2", "aapt"] {
+            guard let tool = findTool(name) else { continue }
             do {
-                let serial = device.serial
-                let apkPath = apk.url.path
-                
-                // 1. 自动探测包名
-                status = .parsingAPK
-                appendToTerminal(AppLocalized("terminal.adb.parsing_package_name"))
-                let packageName = try await detectPackageName(apkPath: apkPath)
-                appendToTerminal(AppLocalizedFormat("terminal.adb.package_name_found", packageName))
-                
-                // 2. 获取安装前的时间戳
-                appendToTerminal(AppLocalized("terminal.adb.reading_package_state"))
-                let timeBefore = await getPackageUpdateTime(packageName: packageName, serial: serial)
-                appendToTerminal(AppLocalizedFormat("terminal.adb.current_update_time", timeBefore.isEmpty ? AppLocalized("deploy.not_installed") : timeBefore))
-                
-                // 3. 强力卸载
-                status = .cleaning
-                appendToTerminal(AppLocalized("terminal.adb.uninstalling"))
-                _ = try await ModernProcessExecutor.execute(
-                    command: "adb -s \(serial) uninstall \(packageName)",
-                    in: URL(fileURLWithPath: "/tmp"),
-                    onOutput: { [weak self] out in Task { @MainActor in self?.terminalOutput += out } }
-                )
-                
-                // 4. 深度安装
-                status = .installing
-                appendToTerminal(AppLocalized("terminal.adb.installing"))
-                self.currentSuccessFlag = false
-                let result = try await ModernProcessExecutor.execute(
-                    command: "adb -s \(serial) install -r -d -t \"\(apkPath)\"",
-                    in: URL(fileURLWithPath: "/tmp"),
-                    onOutput: { [weak self] out in
-                        Task { @MainActor in 
-                            self?.terminalOutput += out
-                            if out.contains("Success") { self?.currentSuccessFlag = true }
-                        }
-                    }
-                )
-                
-                // MARK: - 依据 Flush 修正逻辑：合并残留输出
-                if result.finalOutput.contains("Success") { self.currentSuccessFlag = true }
-                self.terminalOutput += result.finalOutput
-                
-                guard self.currentSuccessFlag && result.exitCode == 0 else {
-                    throw NSError(domain: "ADBDeploy", code: 2, userInfo: [NSLocalizedDescriptionKey: AppLocalized("error.adb.install_failed")])
+                let output = try await run(tool, ["dump", name == "aapt2" ? "packagename" : "badging", apk.path])
+                let raw: String
+                if name == "aapt2" {
+                    raw = output.trimmingCharacters(in: .whitespacesAndNewlines)
+                } else {
+                    let prefix = "package: name='"
+                    let line = output.split(whereSeparator: \.isNewline).first { $0.hasPrefix(prefix) }
+                    raw = line.flatMap { $0.dropFirst(prefix.count).split(separator: "'").first }.map(String.init) ?? ""
                 }
-                
-                // 5. 校验物理更新
-                let timeAfter = await getPackageUpdateTime(packageName: packageName, serial: serial)
-                if timeBefore == timeAfter && !timeAfter.isEmpty {
-                    appendToTerminal(AppLocalized("terminal.adb.timestamp_unchanged"))
-                    status = .failure(AppLocalized("error.adb.install_not_applied"))
-                    return
-                }
-                appendToTerminal(AppLocalizedFormat("terminal.adb.install_verified", timeAfter))
-                
-                // 6. 强制激活
-                status = .launching
-                appendToTerminal(AppLocalized("terminal.adb.launching"))
-                let monkeyCommand = "adb -s \(serial) shell monkey -p \(packageName) -c android.intent.category.LAUNCHER 1"
-                let monkeyResult = try await ModernProcessExecutor.execute(
-                    command: monkeyCommand,
-                    in: URL(fileURLWithPath: "/tmp"),
-                    onOutput: { [weak self] out in Task { @MainActor in self?.terminalOutput += out } }
-                )
+                if let package = Self.sanitizePackageName(raw) { return package }
+                errors.append(AppLocalized("error.adb.invalid_package"))
+            } catch { errors.append(error.localizedDescription) }
+        }
+        throw failure(errors.isEmpty ? AppLocalized("error.adb.build_tools_not_found") : errors.joined(separator: "\n"))
+    }
 
-                self.terminalOutput += monkeyResult.finalOutput
-                appendToTerminal(AppLocalizedFormat("terminal.adb.monkey_exit_code", monkeyResult.exitCode))
-                guard monkeyResult.exitCode == 0 else {
-                    throw NSError(domain: "ADBDeploy", code: 3, userInfo: [NSLocalizedDescriptionKey: AppLocalized("error.adb.monkey_failed")])
-                }
+    static func sanitizePackageName(_ name: String) -> String? {
+        name.wholeMatch(of: /[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+/) == nil ? nil : name
+    }
 
-                status = .success
-                
-                AppLogSuccess(AppLocalizedFormat("log.adb.deployment_succeeded", apk.name))
-                
-            } catch {
-                AppLogError(AppLocalizedFormat("log.adb.deployment_failed", error.localizedDescription))
-                status = .failure(error.localizedDescription)
-                appendToTerminal(AppLocalizedFormat("terminal.adb.fatal_error", error.localizedDescription))
+    private func adbURL() throws -> URL {
+        guard let url = findTool("adb") else { throw failure(AppLocalized("error.adb.not_found")) }
+        return url
+    }
+
+    private func findTool(_ name: String) -> URL? {
+        let fm = FileManager.default
+        let sdkRoots = [environment["ANDROID_HOME"], environment["ANDROID_SDK_ROOT"],
+                        fm.homeDirectoryForCurrentUser.appending(path: "Library/Android/sdk").path].compactMap { $0 }
+        var directories = (environment["PATH"] ?? "").components(separatedBy: ":").filter { $0.hasPrefix("/") }
+        directories += ["/opt/homebrew/bin", "/usr/local/bin"]
+        for root in sdkRoots {
+            let sdk = URL(fileURLWithPath: root)
+            if name == "adb" {
+                directories.append(sdk.appending(path: "platform-tools").path)
+            } else {
+                let builds = sdk.appending(path: "build-tools")
+                let versions = (try? fm.contentsOfDirectory(atPath: builds.path)) ?? []
+                for version in versions.sorted(by: { $0.compare($1, options: .numeric) == .orderedDescending }) {
+                    directories.append(builds.appending(path: version).path)
+                }
             }
         }
+        return directories.lazy.map { URL(fileURLWithPath: $0).appending(path: name) }
+            .first { fm.isExecutableFile(atPath: $0.path) }
     }
-    
-    func clearTerminal() {
-        terminalOutput = ""
-    }
-    
-    // MARK: - Helper Methods
-    
-    private func appendToTerminal(_ text: String) {
-        terminalOutput += text
-    }
-    
-    private func detectPackageName(apkPath: String) async throws -> String {
-        if let aapt2Path = try await findBuildTool(named: "aapt2") {
-            let command = "\"\(aapt2Path)\" dump packagename \"\(apkPath)\""
-            let packageName = sanitizePackageName(try await executeADBCommand(command))
-            if !packageName.isEmpty {
-                return packageName
-            }
+
+    private func run(_ executable: URL, _ arguments: [String]) async throws -> String {
+        let task = Process()
+        task.executableURL = executable
+        task.arguments = arguments
+        task.environment = environment
+        let result = try await ProcessUtils.runAndCapture(task)
+        let output = String(decoding: result.standardOutput, as: UTF8.self)
+        guard result.terminationStatus == 0 else {
+            let diagnostic = String(decoding: result.standardError, as: UTF8.self) + output
+            throw failure(AppLocalizedFormat("error.adb.command_failed", executable.lastPathComponent, result.terminationStatus, diagnostic))
         }
-
-        if let aaptPath = try await findBuildTool(named: "aapt") {
-            let command = "\"\(aaptPath)\" dump badging \"\(apkPath)\" | grep package: | awk '{print $2}' | sed \"s/name='//g\" | sed \"s/'//g\""
-            let packageName = sanitizePackageName(try await executeADBCommand(command))
-            if !packageName.isEmpty {
-                return packageName
-            }
-        }
-
-        throw NSError(
-            domain: "ADBDeploy",
-            code: 1,
-            userInfo: [
-                NSLocalizedDescriptionKey: AppLocalized("error.adb.build_tools_not_found")
-            ]
-        )
-    }
-    
-    private func sanitizePackageName(_ raw: String) -> String {
-        if raw.contains("command not found") || raw.contains("/bin/bash") || raw.isEmpty {
-            return ""
-        }
-        let filtered = raw.filter { "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.".contains($0) }
-        return filtered
-    }
-    
-    private func getPackageUpdateTime(packageName: String, serial: String) async -> String {
-        let command = "adb -s \(serial) shell dumpsys package \(packageName) | grep lastUpdateTime"
-        let output = (try? await executeADBCommand(command)) ?? ""
-        return output.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func findBuildTool(named toolName: String) async throws -> String? {
-        let command = "command -v \(toolName) || find ~/Library/Android/sdk/build-tools -name \(toolName) 2>/dev/null | head -n 1"
-        let output = try await executeADBCommand(command)
-
         return output
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first(where: { !$0.isEmpty && !$0.contains("not found") })
     }
-    
-    private func executeADBCommand(_ command: String) async throws -> String {
-        // MARK: - 核心修正：内部创建局部 OutputBuffer 彻底解决竞态风险
-        let buffer = OutputBuffer()
-        
-        let result = try await ModernProcessExecutor.execute(command: command, in: URL(fileURLWithPath: "/tmp")) { output in
-            // 直接追加到非隔离 buffer，不碰主线程
-            buffer.append(output)
-        }
-        
-        // 合并最后冲刷出的数据并返回完整内容，无需任何 sleep
-        buffer.append(result.finalOutput)
-        return buffer.get()
-    }
-    
-    private func parseSerial(from output: String) -> String {
-        let lines = output.components(separatedBy: .newlines)
-        for line in lines {
-            if line.contains("\tdevice") {
-                return line.components(separatedBy: "\t")[0].trimmingCharacters(in: .whitespaces)
-            }
-        }
-        return ""
+
+    private func failure(_ message: String) -> NSError {
+        NSError(domain: "ADBDeploy", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 }
