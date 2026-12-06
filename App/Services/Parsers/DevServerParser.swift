@@ -21,7 +21,7 @@ final class DevServerParser: Sendable {
     // MARK: - Public Methods
 
     /// 解析 lsof 输出
-    nonisolated func parseDevServers(from output: String) -> [DevServer] {
+    nonisolated func parseDevServers(from output: String) async -> [DevServer] {
         let lines = output.components(separatedBy: "\n")
         var servers: [DevServer] = []
 
@@ -29,7 +29,7 @@ final class DevServerParser: Sendable {
             // 只匹配开发相关的进程
             guard isDevProcess(line) else { continue }
 
-            if let server = parseServerLine(line) {
+            if let server = await parseServerLine(line) {
                 servers.append(server)
             }
         }
@@ -45,7 +45,7 @@ final class DevServerParser: Sendable {
     }
 
     /// 解析单行服务器信息
-    private nonisolated func parseServerLine(_ line: String) -> DevServer? {
+    private nonisolated func parseServerLine(_ line: String) async -> DevServer? {
         // 格式: COMMAND  PID  USER  FD  TYPE  DEVICE  SIZE/OFF  NODE  NAME
         // 例如: node    1234 user  28u IPv4  0x123...  0t0  TCP *:5173 (LISTEN)
 
@@ -80,8 +80,9 @@ final class DevServerParser: Sendable {
         }
 
         // 获取详细信息
-        let commandLine = getProcessCommandLine(pid: pid)
-        let projectPath = extractProjectPath(pid: pid)
+        let commandLine = await output(of: SystemProcessInspector.makeCommandLineTask(pid: pid))
+        let cwd = await output(of: SystemProcessInspector.makeCurrentWorkingDirectoryTask(pid: pid))
+        let projectPath = SystemProcessInspector.parseCurrentWorkingDirectories(from: cwd)[pid] ?? ""
         let projectName = extractProjectName(from: projectPath)
         let serverType = detectServerType(from: commandLine)
 
@@ -110,60 +111,11 @@ final class DevServerParser: Sendable {
         return Int(digits)
     }
 
-    /// 获取进程的完整命令行
-    private nonisolated func getProcessCommandLine(pid: Int32) -> String {
-        let task = SystemProcessInspector.makeCommandLineTask(pid: pid)
-
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = Pipe()
-
-        do {
-            let terminationStatus = try ProcessUtils.runAndWaitForTerminationSync(task, errorDomain: "DevServerParser")
-
-            guard terminationStatus == 0 else {
-                return ""
-            }
-
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            if let output = String(data: data, encoding: .utf8) {
-                return output.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-        } catch {
-            // 不在这里调用 LogService，避免后台线程并发问题
-            // 错误会通过返回空字符串来处理
-        }
-
-        return ""
-    }
-
-    /// 提取项目路径
-    private nonisolated func extractProjectPath(pid: Int32) -> String {
-        guard let task = SystemProcessInspector.makeCurrentWorkingDirectoryTask(pid: pid) else {
-            return ""
-        }
-
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = Pipe()
-
-        do {
-            let terminationStatus = try ProcessUtils.runAndWaitForTerminationSync(task, errorDomain: "DevServerParser")
-
-            guard terminationStatus == 0 else {
-                return ""
-            }
-
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            if let output = String(data: data, encoding: .utf8) {
-                return SystemProcessInspector.parseCurrentWorkingDirectories(from: output)[pid] ?? ""
-            }
-        } catch {
-            // 不在这里调用 LogService，避免后台线程并发问题
-            // 错误会通过返回空字符串来处理
-        }
-
-        return ""
+    private nonisolated func output(of task: Process?) async -> String {
+        // Process metadata may disappear between the listener snapshot and inspection.
+        guard let task, let result = try? await ProcessUtils.runAndCapture(task),
+              result.terminationStatus == 0 else { return "" }
+        return String(decoding: result.standardOutput, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// 提取项目名称

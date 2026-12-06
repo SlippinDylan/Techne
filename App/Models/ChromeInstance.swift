@@ -9,13 +9,11 @@ import Foundation
 import AppKit
 
 struct ChromeInstance: Identifiable, Equatable {
-    let id: Int32 // PID
-    let processName: String
-    let url: String
-    let debugPort: Int?
-    let commandLine: String
-    let startTime: Date
-    let launchTarget: BrowserLaunchTarget?
+    let record: BrowserInstanceRecord
+    var id: Int32 { record.pid }
+    var processName: String { record.browserName }
+    var url: String { record.launchedURL }
+    var debugPort: Int? { record.debugPort }
 
     var displayName: String {
         if url.isEmpty {
@@ -29,7 +27,7 @@ struct ChromeInstance: Identifiable, Equatable {
     }
 
     func isRelated(to server: DevServer) -> Bool {
-        if let launchTarget {
+        if let launchTarget = record.launchTarget {
             return launchTarget.matches(server: server)
         }
 
@@ -44,7 +42,7 @@ struct ChromeInstance: Identifiable, Equatable {
     var appIcon: NSImage? {
         // 从 commandLine 中提取应用路径
         // commandLine 格式类似: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
-        let appPath = extractAppPath(from: commandLine)
+        let appPath = extractAppPath(from: record.browserAppPath)
 
         if !appPath.isEmpty {
             return NSWorkspace.shared.icon(forFile: appPath)
@@ -71,7 +69,4 @@ struct ChromeInstance: Identifiable, Equatable {
         return Int(url[range].dropFirst())
     }
 
-    static func == (lhs: ChromeInstance, rhs: ChromeInstance) -> Bool {
-        lhs.id == rhs.id
-    }
 }

@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
 
 struct ADBDeployView: View {
     @Bindable var viewModel: ADBDeployViewModel
+    @State private var copyFeedback: UUID?
     @State private var destructiveTarget: DeploymentTarget?
     private struct DeploymentTarget: Identifiable {
         let id = UUID()
@@ -30,7 +31,6 @@ struct ADBDeployView: View {
             Spacer(minLength: 0)
         }
         .padding(24)
-        .navigationTitle("安卓应用部署")
         .alert(item: $destructiveTarget) { target in
             Alert(title: Text("deploy.erase.action"),
                   message: Text(AppLocalizedFormat("deploy.erase.confirm", target.apk.lastPathComponent, target.serial)),
@@ -48,7 +48,15 @@ struct ADBDeployView: View {
     // MARK: - Device Info Card
     private var deviceInfoCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeader("设备状态", systemImage: "macbook.and.iphone")
+            HStack {
+                sectionHeader("设备状态", systemImage: "cable.connector")
+                Spacer()
+                Button("deploy.refresh_devices", systemImage: "arrow.clockwise") {
+                    viewModel.stopPolling()
+                    viewModel.startPolling()
+                }
+                .disabled(viewModel.isDeploying)
+            }
 
             if viewModel.devices.count > 1 {
                 Picker("deploy.device.choose", selection: $viewModel.selectedSerial) {
@@ -62,7 +70,7 @@ struct ADBDeployView: View {
             if let error = viewModel.deviceError { Text(verbatim: error).foregroundStyle(.red) }
             GroupBox {
                 HStack(spacing: 20) {
-                    Image(systemName: "iphone.gen3")
+                    Image(systemName: "externaldrive.connected.to.line.below")
                         .font(.system(size: 48))
                         .foregroundStyle(viewModel.device != nil ? Color.accentColor : .secondary)
                         .frame(width: 80, height: 80)
@@ -124,8 +132,9 @@ struct ADBDeployView: View {
                     text: viewModel.selectedAPK?.url.path,
                     placeholder: AppLocalized("点击选择或拖入 APK 文件..."),
                     height: deployControlOuterHeight,
-                    action: { viewModel.selectAPK() },
-                    onDropProviders: handleAPKDrop(providers:)
+                    browse: viewModel.selectAPK,
+                    onDropStarted: viewModel.beginAPKDrop,
+                    onFile: viewModel.receiveAPK
                 ) {
                     if let apk = viewModel.selectedAPK {
                         Text(apk.formattedSize)
@@ -140,17 +149,15 @@ struct ADBDeployView: View {
                 .frame(maxWidth: .infinity)
                 .disabled(viewModel.isDeploying)
 
-                CleanMyMacButton(
-                    title: AppLocalized("立即部署"),
-                    icon: "arrow.down.doc.fill",
-                    action: {
-                        guard canDeploy else { return }
-                        Task { await viewModel.deploy() }
-                    },
-                    style: .primary,
-                    isDestructive: false
-                )
+                Button("立即部署", systemImage: "arrow.down.doc.fill") {
+                    Task { await viewModel.deploy() }
+                }
+                .buttonStyle(.glassProminent)
                 .disabled(!canDeploy)
+            }
+
+            if let error = viewModel.apkSelectionError {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
             }
 
             Button("deploy.erase.action", role: .destructive) {
@@ -164,13 +171,15 @@ struct ADBDeployView: View {
                 VStack(spacing: 8) {
                     HStack {
                         Text(deploymentStatusDescription)
+                            .foregroundStyle(statusColor)
                             .font(.caption)
                         Spacer()
                     }
 
-                    ProgressView(value: progressValue)
-                        .progressViewStyle(.linear)
-                        .tint(statusColor)
+                    if let progressValue {
+                        ProgressView(value: progressValue).progressViewStyle(.linear).tint(statusColor)
+                    }
+
                 }
             }
         }
@@ -178,22 +187,27 @@ struct ADBDeployView: View {
 
     // MARK: - Console Section
     private var consoleSection: some View {
-        EmbeddedConsoleSection(
+        TerminalPanel(
             output: viewModel.terminalOutput,
-            emptyText: AppLocalized("等待任务启动..."),
-            outerPadding: 0
+            emptyText: AppLocalized("等待任务启动...")
         )
     }
 
     private var consoleActions: some View {
         HStack(spacing: AppConfig.UI.mediumSpacing) {
-            Button("复制日志") {
+            Button(AppLocalized(copyFeedback == nil ? "复制日志" : "logs.copied")) {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(viewModel.terminalOutput, forType: .string)
+                if NSPasteboard.general.setString(viewModel.terminalOutput, forType: .string) { copyFeedback = UUID() }
             }
             .buttonStyle(.glass)
             .buttonBorderShape(.capsule)
             .controlSize(.small)
+
+            .task(id: copyFeedback) {
+                guard copyFeedback != nil else { return }
+                do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+                copyFeedback = nil
+            }
 
             Button("清除日志") { viewModel.clearTerminal() }
                 .buttonStyle(.glass)
@@ -203,7 +217,7 @@ struct ADBDeployView: View {
     }
 
     // MARK: - Helpers
-    private var progressValue: Double {
+    private var progressValue: Double? {
         switch viewModel.status {
         case .idle: return 0
         case .parsingAPK: return 0.1
@@ -211,7 +225,7 @@ struct ADBDeployView: View {
         case .installing: return 0.6
         case .launching: return 0.9
         case .success: return 1.0
-        case .failure: return 1.0
+        case .failure: return nil
         }
     }
 
@@ -246,34 +260,6 @@ struct ADBDeployView: View {
         case .failure(let message):
             AppLocalizedFormat("部署失败: %@", message)
         }
-    }
-
-    private func handleAPKDrop(providers: [NSItemProvider]) -> Bool {
-        guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
-            return false
-        }
-
-        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-            let url: URL?
-
-            if let data = item as? Data {
-                url = URL(dataRepresentation: data, relativeTo: nil)
-            } else if let itemURL = item as? URL {
-                url = itemURL
-            } else {
-                url = nil
-            }
-
-            guard let fileURL = url, fileURL.pathExtension.lowercased() == "apk" else {
-                return
-            }
-
-            Task { @MainActor in
-                viewModel.selectAPKFile(at: fileURL)
-            }
-        }
-
-        return true
     }
 
     private func sectionHeader(_ title: String, systemImage: String) -> some View {

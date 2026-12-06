@@ -92,6 +92,15 @@ struct BrowserInstanceStore: Sendable {
         return records.sorted { $0.startedAt > $1.startedAt }
     }
 
+    @MainActor func discardStaleRecord(_ record: BrowserInstanceRecord) throws {
+        let pidURL = pidFileURL(for: record.instanceName)
+        let storedPID = try String(contentsOf: pidURL, encoding: .utf8)
+        guard Int32(storedPID.trimmingCharacters(in: .whitespacesAndNewlines)) == record.pid,
+              try loadTrackedInstance(named: record.instanceName, pid: record.pid) == record else { return }
+        try FileManager.default.removeItem(at: pidURL)
+        try FileManager.default.removeItem(at: configFileURL(for: record.instanceName))
+    }
+
     nonisolated func removeTrackedInstance(named instanceName: String, profileDirectoryPath: String) throws {
         let fileManager = FileManager.default
 
@@ -209,7 +218,7 @@ struct BrowserInstanceStore: Sendable {
            let timestamp = TimeInterval(timestampPart) {
             return Date(timeIntervalSince1970: timestamp)
         }
-        return Date()
+        return .distantPast
     }
 
     private nonisolated func extractBrowserName(from appPath: String) -> String {

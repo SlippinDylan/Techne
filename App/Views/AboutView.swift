@@ -12,11 +12,10 @@ struct AboutView: View {
 
     /// 从 Bundle 中获取应用版本号
     private var appVersion: String {
-        guard let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
-              let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String else {
-            preconditionFailure("The app bundle must contain version metadata")
-        }
-        return "\(version) (\(build))"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        if let version, let build { return "\(version) (\(build))" }
+        return version ?? build ?? AppLocalized("version.unavailable")
     }
 
     var body: some View {

@@ -24,11 +24,13 @@ class ProcessManager {
 
     private let managedProjectPaths: @MainActor @Sendable () -> [String]
     private let processService: ProcessService
-    private let logService = LogService.shared
+    private let logService: LogService
     private let terminalHandler = TerminalOutputHandler()
     private var managedExecutions: [UUID: ManagedExecution] = [:]
 
-    init(processService: ProcessService = .shared, managedProjectPaths: @escaping @MainActor @Sendable () -> [String]) {
+    init(processService: ProcessService = .shared, logService: LogService = .shared,
+         managedProjectPaths: @escaping @MainActor @Sendable () -> [String]) {
+        self.logService = logService
         self.managedProjectPaths = managedProjectPaths
         self.processService = processService
     }

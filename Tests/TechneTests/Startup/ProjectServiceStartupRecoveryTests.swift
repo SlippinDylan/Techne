@@ -368,6 +368,99 @@ struct ProjectServiceStartupRecoveryTests {
         #expect(elapsed >= .milliseconds(350))
     }
 
+    @Test(arguments: [0, 2])
+    @MainActor
+    func managedExitInvalidatesDetectedListenerAndSupersedesInFlightScan(exitCode: Int) async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot.directoryURL
+        let center = NotificationCenter()
+        let service = makeProjectService(persistenceRoot: root, notifications: center)
+        let project = Project(name: "dev", path: root.path, type: .devServer,
+                              startCommand: "touch serving; for i in {1..200}; do [ -e finish ] && break; sleep 0.05; done; exit \(exitCode)", installStrategy: .never)
+        let nested = Project(name: "nested", path: root.appending(path: "child").path, type: .devServer)
+        service.projects = [project, nested]
+        let finish = root.appending(path: "finish")
+        defer { FileManager.default.createFile(atPath: finish.path, contents: nil) }
+        try await service.startServer(for: project).get()
+        try #require(await waitUntil(timeout: .seconds(3)) { FileManager.default.fileExists(atPath: root.appending(path: "serving").path) })
+        let pid = try #require(service.projects[0].runningProcessPID)
+        let listener = DevServer(id: pid, processName: "node", port: 3000, projectPath: root.path,
+                                 projectName: "dev", serverType: .vite, commandLine: "node")
+        let child = DevServer(id: 12, processName: "node", port: 3001, projectPath: nested.path,
+                              projectName: "nested", serverType: .vite, commandLine: "node")
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        var scans = 0
+        var published: [[DevServer]] = []
+        let detection = DevServerDetectionService(notifications: center, logService: LogService(initialLogs: []), scan: {
+            scans += 1
+            if scans == 1 { return [listener, child] }
+            if scans == 2 {
+                for await _ in gate.stream { break }
+                return [listener, child]
+            }
+            return [child]
+        }, onScan: { servers in
+            published.append(servers)
+            service.reconcileDetectedDevServers(servers)
+        })
+        detection.refresh()
+        try #require(await waitUntil(timeout: .seconds(3)) { !detection.isLoading && detection.servers == [listener, child] })
+        #expect(service.projects[0].isRunning && service.projects[0].transitionState == .idle)
+        detection.refresh()
+        try #require(await waitUntil(timeout: .seconds(3)) { scans == 2 })
+        try Data().write(to: finish)
+        try #require(await waitUntil(timeout: .seconds(3)) { detection.servers == [child] })
+        #expect(!service.projects[0].isRunning && service.projects[0].runningProcessPID == nil)
+        gate.continuation.finish()
+        try #require(await waitUntil(timeout: .seconds(3)) { !detection.isLoading })
+        #expect(published == [[listener, child], [child]])
+        let related = DevServerProjectMatcher.relatedServers(detection.servers, projects: service.projects)
+        #expect(service.projects.filter { $0.isRunning || related[$0.id] != nil }.map(\.id) == [nested.id])
+    }
+
+    @Test(arguments: [false, true])
+    @MainActor
+    func managedExitSupersedesInFlightProjectStatusRefresh(refreshAll: Bool) async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot.directoryURL
+        let sampled = AsyncStream<Bool>.makeStream()
+        let resume = AsyncStream<Void>.makeStream()
+        defer { resume.continuation.finish() }
+        let center = NotificationCenter()
+        let started = NotificationRecorder(name: .devServerProcessStarted, center: center)
+        defer { started.stop() }
+        let service = makeProjectService(persistenceRoot: root, notifications: center, readStatus: { path, pid in
+            let status = await BackgroundWorker.shared.getProjectStatus(path: path, pid: pid)
+            sampled.continuation.yield(status.isRunning)
+            sampled.continuation.finish()
+            for await _ in resume.stream { break }
+            return ("sampled-branch", 3, status.isRunning)
+        })
+        let finish = root.appending(path: "finish")
+        defer { FileManager.default.createFile(atPath: finish.path, contents: nil) }
+        let project = Project(name: "dev", path: root.path, type: .devServer,
+                              startCommand: "for i in {1..200}; do [ -e finish ] && break; sleep 0.05; done", installStrategy: .never)
+        service.projects = [project]
+        try await service.startServer(for: project).get()
+        try #require(await waitUntil(timeout: .seconds(3)) { started.eventCount() == 1 })
+
+        if refreshAll {
+            service.refreshAll()
+        } else {
+            service.refreshProjectStatusAsync(at: project.path)
+        }
+        var samples = sampled.stream.makeAsyncIterator()
+        try #require(await samples.next() == true)
+        try Data().write(to: finish)
+        try #require(await waitUntil(timeout: .seconds(3)) { !service.projects[0].isRunning })
+        resume.continuation.finish()
+        try #require(await waitUntil(timeout: .seconds(3)) { service.projects[0].currentBranch == "sampled-branch" })
+        #expect(service.projects[0].uncommittedFileCount == 3)
+        #expect(!service.projects[0].isRunning)
+        #expect(service.projects[0].runningProcessPID == nil)
+    }
+
     @Test
     @MainActor
     func nestedDetectedServerClearsStartingStateForManagedRootProject() {
@@ -815,7 +908,9 @@ struct ProjectServiceStartupRecoveryTests {
     @MainActor
     private func makeProjectService(
         persistenceRoot: URL,
-        processService: ProcessService? = nil
+        processService: ProcessService? = nil,
+        notifications: NotificationCenter = .default,
+        readStatus: @escaping ProjectService.StatusReader = BackgroundWorker.shared.getProjectStatus(path:pid:)
     ) -> ProjectService {
         let configService = CommandConfigService(
             persistenceService: PersistenceService<CommandConfig>(
@@ -832,6 +927,7 @@ struct ProjectServiceStartupRecoveryTests {
                 filename: "projects.json",
                 root: .custom(persistenceRoot)
             ),
+            notifications: notifications, logService: LogService(initialLogs: []), readStatus: readStatus,
             startupBehavior: .empty
         )
     }

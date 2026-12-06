@@ -12,6 +12,8 @@ import SwiftUI
 struct LogView: View {
     @Environment(LogService.self) var logService
     @State private var selectedLevel: LogLevel?
+    @State private var clearError: ProjectServiceError?
+    @State private var confirmsClear = false
     @State private var searchText = ""
     @State private var selection = Set<UUID>()
     private let consolePanelConfiguration = ConsolePanelStyle.configuration(for: .logWindow)
@@ -55,8 +57,7 @@ struct LogView: View {
 
             ToolbarItem(placement: .primaryAction) {
                 Button(role: .destructive) {
-                    logService.clearLogs()
-                    selection.removeAll()
+                    confirmsClear = true
                 } label: {
                     Label("清空日志", systemImage: "trash")
                         .labelStyle(.iconOnly)
@@ -64,6 +65,24 @@ struct LogView: View {
                 .help("清空日志")
                 .disabled(logService.logs.isEmpty)
             }
+        }
+        .confirmationDialog("清空日志", isPresented: $confirmsClear, titleVisibility: .visible) {
+            Button("清空日志", role: .destructive) {
+                do throws(ProjectServiceError) {
+                    try logService.clearLogs()
+                    selection.removeAll()
+                } catch {
+                    clearError = error
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(AppLocalizedFormat("logs.confirm_clear_count", Int64(logService.logs.count)))
+        }
+        .alert("logs.clear_failed", isPresented: Binding(get: { clearError != nil }, set: { if !$0 { clearError = nil } })) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text(clearError?.localizedDescription ?? "")
         }
         .onAppear {
             selection = Self.reconciledSelection(selection, visibleLogs: filteredLogs)
@@ -77,11 +96,11 @@ struct LogView: View {
 
     private var statisticsSection: some View {
         StatCardsRow(cards: [
-            StatCardData(icon: "doc.text.fill", label: AppLocalized("总日志数"), value: "\(logService.logs.count)"),
-            StatCardData(icon: "checkmark.circle.fill", label: AppLocalized("成功"), value: "\(successCount)", iconColor: .green),
-            StatCardData(icon: "exclamationmark.triangle.fill", label: AppLocalized("警告"), value: "\(warningCount)", iconColor: .orange),
-            StatCardData(icon: "xmark.circle.fill", label: AppLocalized("错误"), value: "\(errorCount)", iconColor: .red)
-        ])
+            StatCardData(icon: "doc.text.fill", labelKey: "总日志数", value: "\(logService.logs.count)"),
+            StatCardData(icon: "checkmark.circle.fill", labelKey: "成功", value: "\(successCount)", iconColor: .green),
+            StatCardData(icon: "exclamationmark.triangle.fill", labelKey: "警告", value: "\(warningCount)", iconColor: .orange),
+            StatCardData(icon: "xmark.circle.fill", labelKey: "错误", value: "\(errorCount)", iconColor: .red)
+        ], joinsCards: true)
     }
 
     // MARK: - Log Content View
@@ -94,30 +113,20 @@ struct LogView: View {
 
     private var levelFilterMenu: some View {
         Menu {
-            Button("全部") {
-                selectedLevel = nil
-            }
-            Divider()
-            Button("信息") {
-                selectedLevel = .info
-            }
-            Button("成功") {
-                selectedLevel = .success
-            }
-            Button("警告") {
-                selectedLevel = .warning
-            }
-            Button("错误") {
-                selectedLevel = .error
+            Picker("全部级别", selection: $selectedLevel) {
+                Text("全部").tag(nil as LogLevel?)
+                ForEach([LogLevel.info, .success, .warning, .error], id: \.self) { level in
+                    Text(level.displayName).tag(Optional(level))
+                }
             }
         } label: {
             Label(
-                selectedLevel.map { AppLocalized($0.rawValue) } ?? AppLocalized("全部级别"),
-                systemImage: "line.3.horizontal.decrease.circle"
+                selectedLevel?.displayName ?? AppLocalized("全部级别"),
+                systemImage: selectedLevel == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
             )
             .labelStyle(.iconOnly)
         }
-        .help(selectedLevel.map { AppLocalized($0.rawValue) } ?? AppLocalized("全部级别"))
+        .help(selectedLevel?.displayName ?? AppLocalized("全部级别"))
     }
 
     // MARK: - Log List Card
@@ -138,12 +147,7 @@ struct LogView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(consolePanelConfiguration.palette.viewportBackground.resolvedColor)
-        .clipShape(RoundedRectangle(cornerRadius: consolePanelConfiguration.viewport.cornerRadius))
-        .overlay(
-            RoundedRectangle(cornerRadius: consolePanelConfiguration.viewport.cornerRadius)
-                .stroke(consolePanelConfiguration.palette.viewportBorder.resolvedColor, lineWidth: 1)
-        )
+        .consoleViewportSurface(consolePanelConfiguration)
     }
 
     private var structuredLogList: some View {
@@ -156,12 +160,15 @@ struct LogView: View {
                 .font(.system(size: 28))
                 .foregroundStyle(.secondary)
 
-            Text("No logs yet")
-                .font(.system(size: AppConfig.UI.mediumFontSize, weight: .medium, design: .monospaced))
-
-            Text("Logs will appear here")
-                .font(.system(size: AppConfig.UI.smallFontSize, design: .monospaced))
-                .foregroundStyle(.secondary)
+            if logService.logs.isEmpty {
+                Text("logs.empty")
+            } else {
+                Text("logs.no_matches")
+                Button("filter.clear") {
+                    selectedLevel = nil
+                    searchText = ""
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(consolePanelConfiguration.viewport.padding)

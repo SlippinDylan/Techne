@@ -8,96 +8,57 @@
 
 import SwiftUI
 
-/// 统计卡片组件
-/// 用于显示单个统计信息，独立卡片样式
-struct StatCard: View {
-    let icon: String
-    let label: String
-    let value: String
-    var iconColor: Color = .blue
-    var isClickable: Bool = false
-    var action: (() -> Void)?
-
-    var body: some View {
-        AppPanelCard {
-            StatCardContent(icon: icon, label: label, value: value, iconColor: iconColor)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            action?()
-        }
-    }
-}
-
-/// 统计卡片行容器
-/// 用于水平排列多个统计卡片，自动等分宽度
-struct StatCardsRow: View {
+struct StatCardsRow<Trailing: View>: View {
     let cards: [StatCardData]
-    var joinsCards = false
+    let joinsCards: Bool
+    @ViewBuilder let trailing: () -> Trailing
+
+    init(cards: [StatCardData], joinsCards: Bool = false,
+         @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
+        self.cards = cards
+        self.joinsCards = joinsCards
+        self.trailing = trailing
+    }
 
     var body: some View {
-        if joinsCards {
-            HStack(spacing: 0) {
-                ForEach(cards.indices, id: \.self) { index in
-                    if index > cards.startIndex {
-                        Divider()
-                            .frame(height: 48)
-                    }
-
-                    let card = cards[index]
-                    StatCardContent(
-                        icon: card.icon,
-                        label: card.label,
-                        value: card.value,
-                        iconColor: card.iconColor
-                    )
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        card.action?()
-                    }
-                }
+        HStack(spacing: joinsCards ? 0 : AppConfig.UI.largeSpacing) {
+            ForEach(cards) { card in
+                if joinsCards, card.id != cards.first?.id { Divider().frame(height: 32) }
+                if joinsCards { StatCard(data: card) }
+                else { AppPanelCard { StatCard(data: card) } }
             }
-            .background(.blue.opacity(0.06))
-            .clipShape(RoundedRectangle(cornerRadius: AppConfig.UI.largeCornerRadius))
-            .overlay {
-                RoundedRectangle(cornerRadius: AppConfig.UI.largeCornerRadius)
-                    .stroke(.blue.opacity(0.1), lineWidth: 1)
-            }
-        } else {
-            HStack(spacing: AppConfig.UI.largeSpacing) {
-                ForEach(cards) { card in
-                    StatCard(
-                        icon: card.icon,
-                        label: card.label,
-                        value: card.value,
-                        iconColor: card.iconColor,
-                        isClickable: card.isClickable,
-                        action: card.action
-                    )
-                }
+            if Trailing.self != EmptyView.self {
+                if joinsCards { Divider().frame(height: 32) }
+                trailing()
             }
         }
+        .background(.blue.opacity(joinsCards ? 0.06 : 0), in: RoundedRectangle(cornerRadius: AppConfig.UI.largeCornerRadius))
     }
 }
 
-private struct StatCardContent: View {
-    let icon: String
-    let label: String
-    let value: String
-    let iconColor: Color
+struct StatCard: View {
+    let data: StatCardData
 
     var body: some View {
+        if let action = data.action {
+            Button(action: action) { content.contentShape(Rectangle()) }.buttonStyle(.plain)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: AppConfig.UI.largeSpacing) {
-            Image(systemName: icon)
+            Image(systemName: data.icon)
                 .font(.system(size: AppConfig.UI.iconSize))
-                .foregroundStyle(iconColor)
+                .foregroundStyle(data.iconColor)
 
             VStack(alignment: .leading, spacing: AppConfig.UI.smallSpacing) {
-                Text(label)
+                Text(AppLocalized(data.labelKey))
                     .font(.system(size: AppConfig.UI.smallFontSize))
                     .foregroundStyle(.secondary)
 
-                Text(value)
+                Text(data.value)
                     .font(.system(size: AppConfig.UI.mediumFontSize + 1, weight: .medium))
                     .foregroundStyle(.primary)
             }
@@ -111,22 +72,21 @@ private struct StatCardContent: View {
 
 /// 统计卡片数据模型
 struct StatCardData: Identifiable {
-    let id = UUID()
+    var id: String { labelKey }
     let icon: String
-    let label: String
+    let labelKey: String
     let value: String
     var iconColor: Color = .blue
-    var isClickable: Bool = false
     var action: (() -> Void)?
 }
 
 #Preview {
     VStack {
         StatCardsRow(cards: [
-            StatCardData(icon: "folder.badge.plus", label: "已添加的项目", value: "5"),
-            StatCardData(icon: "play.circle.fill", label: "运行中的项目", value: "3"),
-            StatCardData(icon: "doc.badge.ellipsis", label: "工作区未提交文件", value: "12"),
-            StatCardData(icon: "globe", label: "运行中的实例", value: "8", isClickable: true, action: {})
+            StatCardData(icon: "folder.badge.plus", labelKey: "已添加项目", value: "5"),
+            StatCardData(icon: "play.circle.fill", labelKey: "运行中项目", value: "3"),
+            StatCardData(icon: "doc.badge.ellipsis", labelKey: "未提交变更", value: "12"),
+            StatCardData(icon: "globe", labelKey: "运行中的实例", value: "8", action: {})
         ])
     }
     .padding()

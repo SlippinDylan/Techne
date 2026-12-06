@@ -132,9 +132,13 @@ final class LogService {
     func warning(_ message: String, category: String = "General") { addLog(level: .warning, message: message, category: category) }
     func error(_ message: String, category: String = "General") { addLog(level: .error, message: message, category: category) }
 
-    func clearLogs() {
+    func clearLogs() throws(ProjectServiceError) {
+        if case .failure(let error) = persistenceService?.save([]) {
+            report(error)
+            throw error
+        }
+        persistenceError = nil
         logs.removeAll()
-        saveLogs()
     }
 
     // MARK: - Internal Methods

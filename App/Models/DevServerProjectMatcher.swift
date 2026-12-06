@@ -37,4 +37,17 @@ enum DevServerProjectMatcher {
             .max(by: { $0.count < $1.count })
     }
 
+    static func relatedServers(_ servers: [DevServer], projects: [Project]) -> [UUID: DevServer] {
+        guard !servers.isEmpty else { return [:] }
+        let shellProjects = projects.filter { $0.type == .devServer && $0.runtimeKind == .shell }
+        let paths = projects.map(\.path)
+        let byPath = Dictionary(grouping: servers) { bestMatchingProjectPath(for: $0, managedProjectPaths: paths) }
+        var result: [UUID: DevServer] = [:]
+        for project in shellProjects {
+            guard let matches = byPath[normalize(project.path)] else { continue }
+            result[project.id] = matches.first { $0.id == project.runningProcessPID } ?? matches.first
+        }
+        return result
+    }
+
 }

@@ -24,11 +24,11 @@ App/
 Tests/TechneTests/         与上述职责对应的回归测试
 ```
 
-`TechneApp` 创建长期存活的 `ProjectService`、`CommandConfigService`、`ApplicationUpdateController` 和主窗口导航协调器。视图通过初始化参数或 environment 使用这些实例，不在页面切换时重新创建业务状态。
+`TechneApp` 创建长期存活的 `ProjectService`、`CommandConfigService`、`ApplicationUpdateController`、主窗口导航协调器以及开发服务和浏览器实例检测服务。检测服务在应用生命周期内监听进程启停和浏览器打开通知。视图通过初始化参数或 environment 使用这些实例，不在页面切换时重新创建业务状态。
 
 ## 窗口与导航
 
-应用只有一个业务主窗口。`ContentView` 的侧边栏包含开发服务、微信小程序、Android 部署，以及固定在底部的设置和日志。设置页通过顶部 Pane 在通用设置与关于页面之间切换。
+应用只有一个业务主窗口。`ContentView` 的侧边栏包含开发服务、微信小程序、Android 部署，以及固定在底部的设置和日志。开发服务与小程序列表各自保留搜索、筛选和滚动位置，终端默认折叠，展开偏好按项目 ID 保存。同目录的原生微信小程序只展示自己的运行状态。设置页通过顶部 Pane 在通用设置与关于页面之间切换。
 
 `MainWindowNavigationCoordinator` 接收菜单栏、系统菜单和应用重新激活产生的导航意图。它优先聚焦已存在的主窗口，只在窗口不存在时调用 SwiftUI `openWindow`，并在窗口创建后将其置于前台。新增入口应复用该路径，不能直接创建另一份主窗口状态。
 
@@ -85,17 +85,17 @@ Techne 在运行项目命令前验证独立进程组，安装和启动阶段共�
 
 缓存 PID 和项目工作目录都只是提示，不能单独作为终止进程的充分依据。对发现的服务，停止范围限定在目标项目及其启动命令；对本次受管执行，启动时验证的独立进程组提供归属依据。
 
-`DevServerDetectionService` 扫描 3000–9999 的监听端口，并通过 `DevServerProjectMatcher` 关联已管理项目。检测到未知服务时可以展示状态，但不能因此写入新的项目记录。
+`DevServerDetectionService` 扫描监听中的 TCP 端口，按全部已管理目录确定监听进程的最深归属，仅将其关联到该目录的 Shell 开发服务项目。检测到未知服务时可以展示状态，但不能因此写入新的项目记录。
 
 ## 浏览器实例
 
-Safari 使用系统打开 URL。Chromium 系浏览器由 `ManagedBrowserInstanceService` 启动独立实例，每个实例拥有单独的 profile 目录和可用的远程调试端口。跟踪信息和 profile 位于：
+Safari 使用系统打开 URL。Chromium 系浏览器由 `BrowserLaunchService` 启动独立实例，每个实例拥有单独的 profile 目录和可用的远程调试端口。跟踪信息和 profile 位于：
 
 ```text
 ~/.techne-browsers/
 ```
 
-项目停止和重启不关闭这些实例。只有明确的浏览器关闭操作才能终止实例并删除对应跟踪记录和 profile。
+项目停止和重启不关闭这些实例。用户关闭实例时，Techne 核对存活进程的独立 profile 启动参数和记录中的浏览器标识，再请求对应的应用实例退出。发现 PID 已被其他进程占用时，仅移除失效跟踪记录并提示用户。
 
 ## Android 部署
 

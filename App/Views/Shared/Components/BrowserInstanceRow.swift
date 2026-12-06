@@ -83,15 +83,12 @@ struct BrowserInstanceRow: View {
 #Preview {
     VStack {
         BrowserInstanceRow(
-            instance: ChromeInstance(
-                id: 12345,
-                processName: "Google Chrome",
-                url: "http://localhost:3000",
-                debugPort: 9222,
-                commandLine: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-                startTime: Date(),
-                launchTarget: nil
-            ),
+            instance: ChromeInstance(record: BrowserInstanceRecord(
+                instanceName: "preview", pid: 12345, browserName: "Google Chrome",
+                browserBundleID: BrowserType.chrome.bundleId, browserAppPath: "/Applications/Google Chrome.app",
+                launchedURL: "http://localhost:3000", debugPort: 9222,
+                profileDirectoryPath: "/tmp/preview", startedAt: Date(), launchTarget: nil
+            )),
             onKill: {}
         )
         .background(Color(nsColor: .controlBackgroundColor))

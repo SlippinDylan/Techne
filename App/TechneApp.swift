@@ -18,11 +18,16 @@ struct TechneApp: App {
     @State private var mainWindowNavigationCoordinator = MainWindowNavigationCoordinator.shared
     @State private var updateController = ApplicationUpdateController()
 
+    @State private var devServers: DevServerDetectionService
+    @State private var browserInstances = ChromeDetectionService()
+    private let browserLaunchService = BrowserLaunchService()
+
     init() {
         let commandConfigService = CommandConfigService()
         let projectService = ProjectService(commandConfigService: commandConfigService)
         _commandConfigService = State(wrappedValue: commandConfigService)
         _projectService = State(wrappedValue: projectService)
+        _devServers = State(wrappedValue: DevServerDetectionService(onScan: projectService.reconcileDetectedDevServers))
         ApplicationQuitCoordinator.shared.register(projectService: projectService)
     }
 
@@ -32,8 +37,11 @@ struct TechneApp: App {
             ContentView(
                 commandConfigService: commandConfigService,
                 projectService: projectService,
-                updateController: updateController
+                updateController: updateController,
+                browserLaunchService: browserLaunchService
             )
+            .environment(devServers)
+            .environment(browserInstances)
             .environment(launchSettings)
             .environment(mainWindowNavigationCoordinator)
             .frame(minWidth: 1080, minHeight: 720)

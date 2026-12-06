@@ -86,3 +86,12 @@ extension ConsolePanelContainer where HeaderContent == EmptyView {
         self.content = content
     }
 }
+
+extension View {
+    func consoleViewportSurface(_ configuration: ConsolePanelStyle.Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: configuration.viewport.cornerRadius)
+        return background(configuration.palette.viewportBackground.resolvedColor)
+            .clipShape(shape)
+            .overlay(shape.stroke(configuration.palette.viewportBorder.resolvedColor, lineWidth: 1))
+    }
+}

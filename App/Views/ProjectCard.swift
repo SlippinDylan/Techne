@@ -23,21 +23,17 @@ struct ProjectCard: View {
     let onResetMiniAppFileWatching: () -> Void
     let onSwitchStartupMode: (String) -> Void
     let onRefresh: () -> Void
-    let onKillServer: () -> Void
+    let onBrowser: (BrowserLaunchMode) -> Void
+    let onError: (String) -> Void
+    @Binding var isProjectTerminalExpanded: Bool
     let onKillInstance: (ChromeInstance) -> Void
-    let onCardTap: () -> Void
 
     @Environment(ProjectService.self) var projectService
-    @Environment(BrowserDetectionService.self) private var browserDetectionService
     @State private var branchPickerViewModel: BranchPickerViewModel
     @State private var showingBranchPicker = false
-    @State private var showingRemoveAlert = false
     @State private var showingDiscardAlert = false
-    @State private var showingBrowserSelector = false
     @State private var showingCommandDetails = false
-    @State private var isProjectTerminalExpanded = true
     @State private var isDiscardHovered = false
-    private let browserLaunchService = BrowserLaunchService()
 
     init(
         project: Project,
@@ -52,9 +48,10 @@ struct ProjectCard: View {
         onResetMiniAppFileWatching: @escaping () -> Void,
         onSwitchStartupMode: @escaping (String) -> Void,
         onRefresh: @escaping () -> Void,
-        onKillServer: @escaping () -> Void,
-        onKillInstance: @escaping (ChromeInstance) -> Void,
-        onCardTap: @escaping () -> Void
+        isProjectTerminalExpanded: Binding<Bool>,
+        onBrowser: @escaping (BrowserLaunchMode) -> Void,
+        onError: @escaping (String) -> Void,
+        onKillInstance: @escaping (ChromeInstance) -> Void
     ) {
         self.project = project
         self.relatedServer = relatedServer
@@ -68,9 +65,10 @@ struct ProjectCard: View {
         self.onResetMiniAppFileWatching = onResetMiniAppFileWatching
         self.onSwitchStartupMode = onSwitchStartupMode
         self.onRefresh = onRefresh
-        self.onKillServer = onKillServer
+        _isProjectTerminalExpanded = isProjectTerminalExpanded
+        self.onBrowser = onBrowser
+        self.onError = onError
         self.onKillInstance = onKillInstance
-        self.onCardTap = onCardTap
         _branchPickerViewModel = State(
             wrappedValue: BranchPickerViewModel(
                 projectPath: project.path,
@@ -99,36 +97,18 @@ struct ProjectCard: View {
             }
             .padding(AppConfig.UI.largePadding)
         }
-        .sheet(isPresented: $showingBrowserSelector) {
-            if let server = relatedServer {
-                BrowserSelectorSheet(
-                    browsers: browserDetectionService.installedBrowsers,
-                    onSelect: { browser in
-                        await launchInBrowser(browser: browser, port: server.port)
-                    }
-                )
-            }
-        }
-        .alert("确认移除项目", isPresented: $showingRemoveAlert) {
-            Button("取消", role: .cancel) { }
-            Button("移除", role: .destructive) {
-                onRemove()
-            }
-        } message: {
-            Text(AppLocalizedFormat("确定要从列表中移除\"%@\"吗？这不会删除项目文件。", project.name))
-        }
+        .contextMenu { overflowItems }
         .alert("确认放弃更改", isPresented: $showingDiscardAlert) {
             Button("取消", role: .cancel) { }
             Button("放弃更改", role: .destructive) {
                 onDiscardChanges()
-                updateStatus()
+                onRefresh()
             }
         } message: {
             Text("确定要放弃所有未提交的更改吗？此操作不可撤销。")
         }
         .task {
             branchPickerViewModel.updateProjectContext(path: project.path, currentBranch: project.currentBranch)
-            updateStatus()
         }
         .onChange(of: project.path) { _, newPath in
             branchPickerViewModel.updateProjectContext(path: newPath, currentBranch: project.currentBranch)
@@ -142,8 +122,11 @@ struct ProjectCard: View {
 
     private var projectInfoSection: some View {
         HStack(spacing: AppConfig.UI.largePadding) {
-            projectIcon
-            projectDetails
+            Button(action: onRefresh) { projectIcon }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("刷新状态"))
+                .help("刷新状态")
+            projectDetails.layoutPriority(1)
             Spacer()
             actionButtons
         }
@@ -166,21 +149,6 @@ struct ProjectCard: View {
         .frame(width: AppConfig.UI.iconContainerSize, height: AppConfig.UI.iconContainerSize)
         .background(Color.blue.opacity(0.1))
         .clipShape(RoundedRectangle(cornerRadius: AppConfig.UI.largeCornerRadius))
-        .onTapGesture {
-            if project.type == .devServer {
-                onRefresh()
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(AppConfig.UI.refreshDelay))
-                    updateStatus()
-                }
-            } else {
-                onCardTap()
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(AppConfig.UI.refreshDelay))
-                    updateStatus()
-                }
-            }
-        }
     }
 
     private var iconName: String {
@@ -204,29 +172,18 @@ struct ProjectCard: View {
     private var projectNameAndStatus: some View {
         HStack(spacing: AppConfig.UI.mediumSpacing) {
             Text(project.name)
+                .help(project.name)
+                .lineLimit(1)
+                .layoutPriority(1)
                 .font(.system(size: AppConfig.UI.mediumFontSize + 2, weight: .semibold))
 
-            Button(commandDetails.profileDisplayName) {
-                showingCommandDetails = true
+            Button { showingCommandDetails = true } label: {
+                StatusPill(text: profileLabel, color: .accentColor)
             }
-            .font(.system(size: AppConfig.UI.smallFontSize))
-            .padding(.horizontal, AppConfig.UI.mediumSpacing)
-            .padding(.vertical, 2)
-            .background(.secondary.opacity(0.12))
-            .foregroundStyle(.secondary)
-            .clipShape(RoundedRectangle(cornerRadius: AppConfig.UI.smallCornerRadius))
             .buttonStyle(.plain)
-            .popover(isPresented: $showingCommandDetails, arrowEdge: .top) {
-                ProjectCommandDetailsPopover(project: project)
-            }
-
-            if project.type == .devServer, project.availableStartupModes.count > 1 {
-                StartupModePicker(
-                    modes: project.availableStartupModes,
-                    selectedModeID: project.selectedStartupModeID,
-                    isDisabled: isTransitioning,
-                    onSelect: onSwitchStartupMode
-                )
+            .help(profileLabel)
+            .popover(isPresented: $showingCommandDetails) {
+                ProjectCommandDetailsPopover(project: project, isSwitchDisabled: isTransitioning, onSwitchMode: onSwitchStartupMode)
             }
 
             ClickableBranchLabel(
@@ -249,23 +206,18 @@ struct ProjectCard: View {
             }
 
             if let statusLabel = transitionStatusLabel {
-                Text(statusLabel)
-                    .font(.system(size: AppConfig.UI.smallFontSize))
-                    .padding(.horizontal, AppConfig.UI.mediumSpacing)
-                    .padding(.vertical, 2)
-                    .background(.blue.opacity(0.1))
-                    .foregroundStyle(.blue)
-                    .clipShape(RoundedRectangle(cornerRadius: AppConfig.UI.smallCornerRadius))
+                StatusPill(text: statusLabel, color: .accentColor)
             } else if isRunning {
-                Text("运行中")
-                    .font(.system(size: AppConfig.UI.smallFontSize))
-                    .padding(.horizontal, AppConfig.UI.mediumSpacing)
-                    .padding(.vertical, 2)
-                    .background(.green.opacity(0.1))
-                    .foregroundStyle(.green)
-                    .clipShape(RoundedRectangle(cornerRadius: AppConfig.UI.smallCornerRadius))
+                StatusPill(text: AppLocalized("运行中"), color: .green)
             }
         }
+        .lineLimit(1)
+    }
+
+    private var profileLabel: String {
+        let name = ProjectCommandDetails.profileName(for: project)
+        guard let mode = project.selectedStartupMode else { return name }
+        return AppLocalizedFormat("project.profile_mode", name, mode.source == .autoDetected ? mode.id : mode.displayName)
     }
 
     private var projectMetadata: some View {
@@ -299,14 +251,14 @@ struct ProjectCard: View {
 
         return HStack(spacing: AppConfig.UI.largePadding) {
             if let server = relatedServer {
-                Button(action: presentBrowserSelector) {
+                Button(action: { onBrowser(.project(port: server.port, path: project.path)) }) {
                     HStack(spacing: AppConfig.UI.smallSpacing) {
                         Image(systemName: "network")
                             .font(.system(size: AppConfig.UI.smallFontSize))
                         Text(AppLocalizedFormat("localhost: %lld", Int64(server.port)))
                             .font(.system(size: AppConfig.UI.smallFontSize))
                     }
-                    .foregroundStyle(.blue)
+                    .foregroundStyle(Color.accentColor)
                 }
                 .buttonStyle(.plain)
             } else {
@@ -324,13 +276,25 @@ struct ProjectCard: View {
     // MARK: - Action Buttons
 
     private var actionButtons: some View {
+        HStack(spacing: 6) {
+            runtimeButtons
+            Menu { overflowItems } label: {
+                Label("project.more_actions", systemImage: "ellipsis").labelStyle(.iconOnly)
+            }
+            .menuIndicator(.hidden)
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .padding(.horizontal, 6)
+        }
+    }
+
+    private var runtimeButtons: some View {
         HStack(spacing: 0) {
             // 如果检测到关联的服务器或项目标记为运行中，显示停止按钮
             if isTransitioning {
                 ProgressView()
                     .controlSize(.small)
                     .frame(width: 28, height: 28)
-                actionButtonDivider
             } else if isRunning {
                 ActionButton(
                     icon: "restart",
@@ -344,7 +308,6 @@ struct ProjectCard: View {
                     tooltip: AppLocalized("停止服务器"),
                     presentation: .grouped
                 )
-                actionButtonDivider
             } else {
                 ActionButton(
                     icon: "play.fill",
@@ -352,19 +315,10 @@ struct ProjectCard: View {
                     tooltip: AppLocalized("启动服务器"),
                     presentation: .grouped
                 )
-                actionButtonDivider
-            }
-
-            if project.type == .miniApp {
-                ActionButton(
-                    icon: "folder.badge.gearshape",
-                    action: onResetMiniAppFileWatching,
-                    tooltip: AppLocalized("重建微信文件监听"),
-                    presentation: .grouped
-                )
             }
 
             if shouldShowProjectTerminalToggle {
+                actionButtonDivider
                 ActionButton(
                     icon: "apple.terminal.on.rectangle",
                     action: { isProjectTerminalExpanded.toggle() },
@@ -373,30 +327,16 @@ struct ProjectCard: View {
                 )
             }
 
-            if project.type == .miniApp || shouldShowProjectTerminalToggle {
-                actionButtonDivider
-            }
-
-            if project.type == .miniApp {
-                ActionButton(
-                    icon: "arrow.clockwise",
-                    action: onRefresh,
-                    tooltip: AppLocalized("刷新状态"),
-                    presentation: .grouped
-                )
-                actionButtonDivider
-            }
-
-            ActionButton(
-                icon: "trash",
-                action: { showingRemoveAlert = true },
-                tooltip: AppLocalized("移除项目"),
-                isDestructive: true,
-                presentation: .grouped
-            )
         }
         .padding(4)
         .glassEffect(.regular.interactive(), in: Capsule())
+    }
+
+    @ViewBuilder private var overflowItems: some View {
+        Button("刷新状态", action: onRefresh)
+        if project.type == .miniApp { Button("重建微信文件监听", action: onResetMiniAppFileWatching) }
+        Divider()
+        Button("移除项目", role: .destructive, action: onRemove)
     }
 
     private var actionButtonDivider: some View {
@@ -463,11 +403,10 @@ struct ProjectCard: View {
     // MARK: - Terminal Output View
 
     private var terminalOutputView: some View {
-        EmbeddedConsoleSection(
+        TerminalPanel(
             output: project.terminalOutput,
             emptyText: AppLocalized("等待任务启动..."),
-            height: ConsolePanelStyle.embeddedTerminalViewportHeight,
-            outerPadding: 0
+            height: ConsolePanelStyle.embeddedTerminalViewportHeight
         )
     }
 
@@ -477,26 +416,16 @@ struct ProjectCard: View {
         relatedServer != nil || project.isRunning
     }
 
-    private var terminalVisibilityProject: Project {
-        var project = project
-        project.isRunning = isRunning
-        return project
-    }
-
     private var isTransitioning: Bool {
         project.transitionState != .idle || projectService.projectsWithPendingOperations.contains(project.id)
     }
 
-    private var commandDetails: ProjectCommandDetails {
-        ProjectCommandDetails(project: project)
-    }
-
     private var shouldShowProjectTerminalToggle: Bool {
-        ProjectTerminalVisibility.showsToggle(for: terminalVisibilityProject)
+        ProjectTerminalVisibility.showsToggle(for: project)
     }
 
     private var shouldShowProjectTerminalSection: Bool {
-        shouldShowProjectTerminalToggle && isProjectTerminalExpanded
+        ProjectTerminalVisibility.showsConsole(for: project, expanded: isProjectTerminalExpanded)
     }
 
     private var transitionStatusLabel: String? {
@@ -515,62 +444,14 @@ struct ProjectCard: View {
     // MARK: - Helper Methods
 
     private func openInTerminal() {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        task.arguments = ["-a", "Terminal", project.path]
-        try? task.run()
-    }
-
-    private func presentBrowserSelector() {
-        browserDetectionService.refresh()
-        showingBrowserSelector = true
-    }
-
-    private func launchInBrowser(
-        browser: Browser,
-        port: Int
-    ) async -> Result<Void, Error> {
-        let request = BrowserLaunchRequest.devServer(
-            browser: browser,
-            port: port,
-            projectPath: project.path,
-            shouldOpenURL: true,
-            launchSource: "project-card"
-        )
-
-        let result = await browserLaunchService.launchBrowser(request)
-
-        switch result {
-        case .success(let pid):
-            LogService.shared.success(AppLocalizedFormat("成功启动浏览器实例 (PID: %lld)", Int64(pid)), category: AppLocalized("浏览器"))
-            return .success(())
-        case .failure(let error):
-            LogService.shared.error(AppLocalizedFormat("启动浏览器失败: %@", error.localizedDescription), category: AppLocalized("浏览器"))
-            return .failure(error)
+        guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+            onError(AppLocalized("project.terminal_unavailable"))
+            return
         }
-    }
-
-    private func updateStatus() {
-        let projectId = project.id
-        let projectPath = project.path
-
-        Task.detached {
-            // 在后台线程执行 git 操作
-            let gitService = GitService.shared
-            let newStatus = gitService.getWorkingDirectoryStatus(at: projectPath)
-            let newCurrentBranch = gitService.getCurrentBranch(at: projectPath)
-
-            await MainActor.run { [weak projectService] in
-                guard let projectService else { return }
-
-                // 更新项目模型中的 uncommittedFileCount 和 currentBranch
-                if let index = projectService.projects.firstIndex(where: { $0.id == projectId }) {
-                    projectService.projects[index].uncommittedFileCount = newStatus.fileCount
-                    if let branch = newCurrentBranch {
-                        projectService.projects[index].currentBranch = branch
-                    }
-                }
-            }
+        let url = URL(fileURLWithPath: project.path, isDirectory: true)
+        Task {
+            do { _ = try await NSWorkspace.shared.open([url], withApplicationAt: terminal, configuration: .init()) }
+            catch { onError(error.localizedDescription) }
         }
     }
 }
@@ -602,11 +483,11 @@ struct ProjectCard: View {
         onResetMiniAppFileWatching: {},
         onSwitchStartupMode: { _ in },
         onRefresh: {},
-        onKillServer: {},
-        onKillInstance: { _ in },
-        onCardTap: {}
+        isProjectTerminalExpanded: .constant(false),
+        onBrowser: { _ in },
+        onError: { _ in },
+        onKillInstance: { _ in }
     )
     .environment(ProjectService(commandConfigService: CommandConfigService()))
-    .environment(BrowserDetectionService())
     .padding()
 }

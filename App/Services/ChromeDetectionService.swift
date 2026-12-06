@@ -5,9 +5,19 @@
 //  Created by SlippinDylan on 2025/12/13.
 //
 
+import Combine
 import Foundation
 import AppKit
 import Observation
+
+@MainActor
+protocol BrowserTerminationTarget {
+    var bundleIdentifier: String? { get }
+    var isTerminated: Bool { get }
+    func terminate() -> Bool
+}
+
+extension NSRunningApplication: BrowserTerminationTarget {}
 
 @MainActor
 @Observable
@@ -15,18 +25,29 @@ final class ChromeDetectionService {
     var instances: [ChromeInstance] = []
     var isLoading: Bool = false
 
-    private let logService = LogService.shared
+    private let logService: LogService
     private let instanceStore: BrowserInstanceStore
 
-    init(instanceStore: BrowserInstanceStore = BrowserInstanceStore()) {
+    private let terminationTarget: (Int32) -> BrowserTerminationTarget?
+    private var refreshPending = false
+    private var launchSubscription: AnyCancellable?
+
+    init(instanceStore: BrowserInstanceStore = BrowserInstanceStore(), notifications: NotificationCenter = .default,
+         logService: LogService = .shared,
+         terminationTarget: @escaping (Int32) -> BrowserTerminationTarget? = NSRunningApplication.init(processIdentifier:)) {
+        self.terminationTarget = terminationTarget
+        self.logService = logService
         self.instanceStore = instanceStore
+        launchSubscription = notifications.publisher(for: .browserDidOpen)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refresh() }
     }
 
     // MARK: - Public Methods
 
     /// 刷新所有浏览器实例
     func refresh() {
-        guard !isLoading else { return }
+        guard !isLoading else { refreshPending = true; return }
 
         logService.info(AppLocalized("log.browser.scan_started"), category: AppLocalized("log.category.browser_detection"))
         isLoading = true
@@ -39,72 +60,56 @@ final class ChromeDetectionService {
                 await MainActor.run { [weak self] in
                     guard let self else { return }
                     self.instances = foundInstances
-                    self.isLoading = false
+                    self.finishRefresh()
                     self.logService.success(AppLocalizedFormat("log.browser.scan_completed", Int64(foundInstances.count)), category: AppLocalized("log.category.browser_detection"))
                 }
             } catch {
                 await MainActor.run { [weak self] in
                     guard let self else { return }
-                    self.isLoading = false
+                    self.finishRefresh()
                     self.logService.error(AppLocalizedFormat("log.browser.scan_failed", error.localizedDescription), category: AppLocalized("log.category.browser_detection"))
                 }
             }
         }
     }
 
+    private func finishRefresh() {
+        isLoading = false
+        if refreshPending {
+            refreshPending = false
+            refresh()
+        }
+    }
+
     // MARK: - Instance Control
 
     /// 关闭单个实例
-    func killInstance(_ instance: ChromeInstance) -> Bool {
-        logService.info(AppLocalizedFormat("log.browser.closing", instance.displayName, instance.id), category: AppLocalized("log.category.browser"))
-
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/kill")
-        task.arguments = ["-TERM", "\(instance.id)"]
-
+    func killInstance(_ instance: ChromeInstance) async throws {
+        let closeFailure = ProjectServiceError.processStopFailed(AppLocalizedFormat("log.browser.close_failed", instance.displayName))
+        guard instance.id > 1, instances.contains(instance) else { throw closeFailure }
+        defer { refresh() }
         do {
-            let terminationStatus = try ProcessUtils.runAndWaitForTerminationSync(task, errorDomain: "ChromeDetectionService")
-
-            let success = terminationStatus == 0
-
-            if success {
-                logService.success(AppLocalizedFormat("log.browser.closed", instance.displayName), category: AppLocalized("log.category.browser"))
-                refreshUntilInstanceDisappears(pid: instance.id)
-            } else {
-                logService.error(AppLocalizedFormat("log.browser.close_failed", instance.displayName), category: AppLocalized("log.category.browser"))
+            // Bind to this application lifetime before checking its live arguments.
+            let target = terminationTarget(instance.id)
+            let bundleID = instance.record.browserBundleID
+            let usesProfile = try BrowserProcessIdentity.usesProfile(instance.record.profileDirectoryPath, pid: instance.id)
+            let differentBrowser = target?.bundleIdentifier.map { !bundleID.isEmpty && $0 != bundleID } ?? false
+            guard usesProfile && !differentBrowser else {
+                try instanceStore.discardStaleRecord(instance.record)
+                instances.removeAll { $0 == instance }
+                throw ProjectServiceError.processStopFailed(AppLocalizedFormat("error.browser.stale_instance", instance.displayName))
             }
-
-            return success
-        } catch {
-            logService.error(AppLocalizedFormat("log.browser.close_error", error.localizedDescription), category: AppLocalized("log.category.browser"))
-            return false
-        }
-    }
-
-    /// 关闭所有实例
-    func killAllInstances() {
-        logService.info(AppLocalizedFormat("log.browser.closing_all", Int64(instances.count)), category: AppLocalized("log.category.browser"))
-
-        for instance in instances {
-            _ = killInstance(instance)
-        }
-    }
-
-    private func refreshUntilInstanceDisappears(pid: Int32) {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-
+            guard let target, bundleID.isEmpty || target.bundleIdentifier == bundleID,
+                  !target.isTerminated, target.terminate() else { throw closeFailure }
             for _ in 0..<6 {
-                refresh()
-
-                if !instances.contains(where: { $0.id == pid }) {
-                    return
-                }
-
-                try? await Task.sleep(for: .milliseconds(250))
+                if target.isTerminated { break }
+                try await Task.sleep(for: .milliseconds(250))
             }
-
-            refresh()
+            guard target.isTerminated else { throw closeFailure }
+            logService.success(AppLocalizedFormat("log.browser.closed", instance.displayName), category: AppLocalized("log.category.browser"))
+        } catch {
+            logService.error(error.localizedDescription, category: AppLocalized("log.category.browser"))
+            throw error
         }
     }
 }

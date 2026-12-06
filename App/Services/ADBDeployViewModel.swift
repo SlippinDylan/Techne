@@ -63,6 +63,7 @@ final class ADBDeployViewModel {
     var selectedSerial: String?
     var device: ADBDevice? { devices.first { $0.serial == selectedSerial } }
     private(set) var deviceError: String?
+    private(set) var apkSelectionError: String?
     private(set) var selectedAPK: APKFile?
     private(set) var status: DeployStatus = .idle
     var terminalOutput = ""
@@ -155,17 +156,38 @@ final class ADBDeployViewModel {
         }
     }
 
-    func selectAPKFile(at url: URL) {
-        guard !isDeploying, url.pathExtension.lowercased() == "apk" else { return }
-
-        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
-        let size = (attrs?[.size] as? Int64) ?? 0
-        let date = (attrs?[.modificationDate] as? Date) ?? Date()
-
+    func beginAPKDrop() {
+        guard !isDeploying else { return }
+        selectedAPK = nil
+        apkSelectionError = nil
         status = .idle
-        selectedAPK = APKFile(url: url, name: url.lastPathComponent, size: size, modificationDate: date)
     }
-    
+
+    func receiveAPK(_ result: Result<URL, Error>) {
+        guard !isDeploying else { return }
+        beginAPKDrop()
+        do {
+            let url = try result.get()
+            guard url.isFileURL, url.pathExtension.lowercased() == "apk" else {
+                apkSelectionError = AppLocalized("deploy.choose_apk")
+                return
+            }
+            let metadata = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey])
+            guard metadata.isRegularFile == true, let size = metadata.fileSize, let date = metadata.contentModificationDate else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            let file = try FileHandle(forReadingFrom: url)
+            try file.close()
+            selectedAPK = APKFile(url: url, name: url.lastPathComponent, size: Int64(size), modificationDate: date)
+        } catch {
+            apkSelectionError = AppLocalizedFormat("deploy.read_apk_failed", error.localizedDescription)
+        }
+    }
+
+    func selectAPKFile(at url: URL) {
+        receiveAPK(.success(url))
+    }
+
     func deploy(clearingData: Bool = false) async {
         guard !isDeploying, let apk = selectedAPK, let serial = device?.serial else { return }
         status = .parsingAPK

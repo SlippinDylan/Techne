@@ -1,19 +1,11 @@
 import Foundation
 
 enum ProjectTerminalVisibility {
-    static func showsConsole(for project: Project) -> Bool {
-        hasVisibleSessionState(project)
-    }
-
     static func showsToggle(for project: Project) -> Bool {
-        showsConsole(for: project)
+        project.transitionState != .idle || !project.terminalOutput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private static func hasVisibleSessionState(_ project: Project) -> Bool {
-        if project.isRunning || project.transitionState != .idle {
-            return true
-        }
-
-        return project.terminalOutput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    static func showsConsole(for project: Project, expanded: Bool) -> Bool {
+        expanded && showsToggle(for: project)
     }
 }

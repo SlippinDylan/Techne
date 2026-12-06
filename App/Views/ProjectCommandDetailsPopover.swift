@@ -2,10 +2,11 @@ import SwiftUI
 
 struct ProjectCommandDetails: Equatable {
     struct Section: Identifiable, Equatable {
-        let title: String
+        let titleKey: String
+        var title: String { AppLocalized(titleKey) }
         let value: String
 
-        var id: String { title }
+        var id: String { titleKey }
         var isConfigured: Bool {
             !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
@@ -14,25 +15,28 @@ struct ProjectCommandDetails: Equatable {
     let profileDisplayName: String
     let sections: [Section]
 
-    init(project: Project) {
-        let trimmedProfileName = project.commandProfileName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    static func profileName(for project: Project) -> String {
+        let name = project.commandProfileName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? AppLocalized("自定义命令") : name
+    }
 
-        profileDisplayName = trimmedProfileName.isEmpty ? AppLocalized("自定义命令") : trimmedProfileName
+    init(project: Project) {
+        profileDisplayName = Self.profileName(for: project)
         sections = [
-            Section(title: AppLocalized("当前启动模式"), value: project.selectedStartupMode?.displayName ?? AppLocalized("默认")),
-            Section(title: AppLocalized("启动命令"), value: project.startCommand),
+            Section(titleKey: "当前启动模式", value: project.selectedStartupMode?.displayName ?? AppLocalized("默认")),
+            Section(titleKey: "启动命令", value: project.startCommand),
             Section(
-                title: AppLocalized("可选启动模式"),
+                titleKey: "可选启动模式",
                 value: project.availableStartupModes
                     .map { "\($0.displayName): \($0.startCommand)" }
                     .joined(separator: "\n")
             ),
-            Section(title: AppLocalized("安装依赖命令"), value: project.installCommand),
-            Section(title: AppLocalized("构建命令"), value: project.buildCommand),
-            Section(title: AppLocalized("清理命令"), value: project.cleanCommand),
-            Section(title: AppLocalized("停止命令"), value: project.stopCommand),
-            Section(title: AppLocalized("丢弃更改命令"), value: project.discardChangesCommand),
-            Section(title: AppLocalized("安装策略"), value: project.installStrategy.displayName)
+            Section(titleKey: "安装依赖命令", value: project.installCommand),
+            Section(titleKey: "构建命令", value: project.buildCommand),
+            Section(titleKey: "清理命令", value: project.cleanCommand),
+            Section(titleKey: "停止命令", value: project.stopCommand),
+            Section(titleKey: "丢弃更改命令", value: project.discardChangesCommand),
+            Section(titleKey: "安装策略", value: project.installStrategy.displayName)
         ]
     }
 }
@@ -42,13 +46,19 @@ struct ProjectCommandDetailsPopover: View {
         static let width: CGFloat = 560
     }
 
-    let details: ProjectCommandDetails
-
-    init(project: Project) {
-        self.details = ProjectCommandDetails(project: project)
-    }
+    let project: Project
+    var isSwitchDisabled = false
+    var onSwitchMode: (String) -> Void
+    private var details: ProjectCommandDetails { ProjectCommandDetails(project: project) }
 
     var body: some View {
+        ScrollView {
+            detailContent
+        }
+        .frame(width: Layout.width, height: 420)
+    }
+
+    private var detailContent: some View {
         VStack(alignment: .leading, spacing: AppConfig.UI.largeSpacing) {
             VStack(alignment: .leading, spacing: AppConfig.UI.smallSpacing) {
                 Text(details.profileDisplayName)
@@ -65,7 +75,10 @@ struct ProjectCommandDetailsPopover: View {
                         .font(.system(size: AppConfig.UI.smallFontSize, weight: .medium))
                         .foregroundStyle(.secondary)
 
-                    if section.isConfigured {
+                    if section.titleKey == "当前启动模式", project.type == .devServer, project.availableStartupModes.count > 1 {
+                        StartupModePicker(modes: project.availableStartupModes, selectedModeID: project.selectedStartupModeID,
+                                          isDisabled: isSwitchDisabled, onSelect: onSwitchMode)
+                    } else if section.isConfigured {
                         Text(section.value)
                             .font(.system(size: AppConfig.UI.smallFontSize, design: .monospaced))
                             .foregroundStyle(.primary)
@@ -87,7 +100,7 @@ struct ProjectCommandDetailsPopover: View {
                 }
             }
         }
-        .frame(width: Layout.width, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .padding(AppConfig.UI.extraLargePadding)
     }
@@ -120,6 +133,6 @@ private extension InstallStrategy {
             discardChangesCommand: "git restore . && git clean -fd",
             commandProfileName: "Vite + pnpm",
             installStrategy: .ifMissing
-        )
+        ), onSwitchMode: { _ in }
     )
 }

@@ -1,75 +1,58 @@
-//
-//  BrowserSelectorSheet.swift
-//  Techne
-//
-//  Created by SlippinDylan on 2025/12/15.
-//
-
 import SwiftUI
 
-fileprivate enum BrowserSelectorLayout {
-    static let sheetWidth: CGFloat = 760
+enum BrowserLaunchMode: Hashable {
+    case manual
+    case project(port: Int, path: String)
+}
+
+private enum BrowserLaunchLayout {
     static let cardMinHeight: CGFloat = 108
     static let cardIconSize: CGFloat = 36
     static let maxColumns = 4
 }
 
-/// 浏览器选择器弹窗
-/// 用于为开发服务选择浏览器实例
-struct BrowserSelectorSheet: View {
+struct BrowserLaunchSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let browsers: [Browser]
-    let onSelect: @Sendable (Browser) async -> Result<Void, Error>
+    @Environment(BrowserDetectionService.self) private var detection
+    let target: BrowserLaunchMode
+    let service: BrowserLaunchService
+    @State private var selectedBrowserID: Browser.ID?
     @State private var launchingBrowserID: Browser.ID?
     @State private var launchErrorMessage: String?
+    @State private var loading = true
+    @State private var urlText = ""
+
+    private var browsers: [Browser] { detection.installedBrowsers }
+    private var selectedBrowser: Browser? { browsers.first { $0.id == selectedBrowserID } }
 
     var body: some View {
-        VStack(spacing: 0) {
-            headerView
-            Divider()
-            contentView
-        }
-        .frame(width: BrowserSelectorLayout.sheetWidth)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    // MARK: - Header View
-
-    private var headerView: some View {
-        HStack {
-            Text("选择浏览器")
-                .font(.system(size: AppConfig.UI.titleFontSize, weight: .semibold))
-
-            Spacer()
-
-            Button(action: { dismiss() }) {
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.secondary)
-                    .font(.system(size: 18))
-            }
-            .buttonStyle(PlainButtonStyle())
-        }
-        .padding(AppConfig.UI.extraLargePadding)
-    }
-
-    // MARK: - Content View
-
-    private var contentView: some View {
-        VStack(alignment: .leading, spacing: AppConfig.UI.extraLargeSpacing) {
-            if let launchErrorMessage {
-                errorBanner(message: launchErrorMessage)
-            }
-
-            if browsers.isEmpty {
+        AppSheetContainer(
+            title: AppLocalized(target == .manual ? "新建浏览器实例" : "选择浏览器"),
+            primaryTitle: target == .manual ? AppLocalized("启动") : nil,
+            primaryAction: { if let selectedBrowser { launch(selectedBrowser) } },
+            primaryDisabled: selectedBrowser == nil, isBusy: isLaunching
+        ) {
+            if loading {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if browsers.isEmpty {
                 emptyStateView
             } else {
                 browserGridView
+                if target == .manual {
+                    TextField("可选地址，例如 http://localhost:5173", text: $urlText)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(isLaunching)
+                }
             }
+            if let launchErrorMessage { errorBanner(message: launchErrorMessage) }
         }
-        .padding(AppConfig.UI.extraLargePadding)
+        .frame(width: 680)
+        .task {
+            detection.refresh()
+            selectedBrowserID = browsers.first(where: \.isDefault)?.id ?? browsers.first?.id
+            loading = false
+        }
     }
-
-    // MARK: - Empty State View
 
     private var emptyStateView: some View {
         VStack(spacing: AppConfig.UI.mediumSpacing) {
@@ -91,7 +74,7 @@ struct BrowserSelectorSheet: View {
     // MARK: - Browser Grid View
 
     private var browserGridView: some View {
-        let columnCount = min(max(browsers.count, 1), BrowserSelectorLayout.maxColumns)
+        let columnCount = min(max(browsers.count, 1), BrowserLaunchLayout.maxColumns)
         let columns = Array(
             repeating: GridItem(.flexible(), spacing: AppConfig.UI.largeSpacing),
             count: columnCount
@@ -104,8 +87,13 @@ struct BrowserSelectorSheet: View {
                     isDisabled: isLaunching,
                     showsLaunchingOverlay: launchingBrowserID == browser.id
                 ) {
-                    launch(browser)
+                    if target == .manual { selectedBrowserID = browser.id } else { launch(browser) }
                 }
+                .overlay(RoundedRectangle(cornerRadius: AppConfig.UI.largeCornerRadius)
+                    .stroke(target == .manual && selectedBrowserID == browser.id ? Color.accentColor : .clear, lineWidth: 2)
+                    .allowsHitTesting(false))
+                .keyboardShortcut(target != .manual && browser.id == selectedBrowserID ? .defaultAction : nil)
+                .accessibilityAddTraits(target == .manual && selectedBrowserID == browser.id ? .isSelected : [])
             }
         }
     }
@@ -121,20 +109,26 @@ struct BrowserSelectorSheet: View {
     }
 
     private func launch(_ browser: Browser) {
+        guard !isLaunching else { return }
         launchingBrowserID = browser.id
         launchErrorMessage = nil
-
+        let request: BrowserLaunchRequest
+        switch target {
+        case .manual:
+            let url = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+            request = .manual(browser: browser, url: url.isEmpty ? nil : url, launchSource: "dev-environment-manual")
+        case .project(let port, let path):
+            request = .devServer(browser: browser, port: port, projectPath: path, shouldOpenURL: true, launchSource: "project-card")
+        }
         Task {
-            let result = await onSelect(browser)
-
-            await MainActor.run {
-                switch result {
-                case .success:
-                    dismiss()
-                case .failure(let error):
-                    launchingBrowserID = nil
-                    launchErrorMessage = error.localizedDescription
-                }
+            switch await service.launchBrowser(request) {
+            case .success(let pid):
+                LogService.shared.success(AppLocalizedFormat("成功启动浏览器实例 (PID: %lld)", Int64(pid)), category: AppLocalized("浏览器"))
+                dismiss()
+            case .failure(let error):
+                LogService.shared.error(AppLocalizedFormat("启动浏览器失败: %@", error.localizedDescription), category: AppLocalized("浏览器"))
+                launchingBrowserID = nil
+                launchErrorMessage = error.localizedDescription
             }
         }
     }
@@ -146,7 +140,6 @@ struct BrowserSelectorSheet: View {
 
 // MARK: - Browser Card Button
 
-/// 浏览器卡片按钮
 private struct BrowserCardButton: View {
     let browser: Browser
     let isDisabled: Bool
@@ -173,7 +166,7 @@ private struct BrowserCardButton: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(minHeight: BrowserSelectorLayout.cardMinHeight)
+            .frame(minHeight: BrowserLaunchLayout.cardMinHeight)
             .padding(AppConfig.UI.mediumPadding)
             .background(Color(nsColor: .controlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: AppConfig.UI.largeCornerRadius))
@@ -205,21 +198,14 @@ private struct BrowserCardButton: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(
-                        width: BrowserSelectorLayout.cardIconSize,
-                        height: BrowserSelectorLayout.cardIconSize
+                        width: BrowserLaunchLayout.cardIconSize,
+                        height: BrowserLaunchLayout.cardIconSize
                     )
             } else {
                 Image(systemName: "app.fill")
-                    .font(.system(size: BrowserSelectorLayout.cardIconSize))
+                    .font(.system(size: BrowserLaunchLayout.cardIconSize))
                     .foregroundStyle(.blue)
             }
         }
     }
-}
-
-#Preview {
-    BrowserSelectorSheet(
-        browsers: [],
-        onSelect: { _ in .success(()) }
-    )
 }

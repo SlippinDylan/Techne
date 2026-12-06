@@ -1,6 +1,6 @@
 import Foundation
 
-enum WeChatProjectLocator {
+nonisolated enum WeChatProjectLocator {
     static func developerToolsProjectPath(
         for projectPath: String,
         fileManager: FileManager = .default

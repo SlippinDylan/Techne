@@ -1,376 +1,165 @@
-//
-//  ProjectListView.swift
-//  Techne
-//
-//  Created by SlippinDylan on 2025/12/13.
-//
-
 import SwiftUI
 
-/// 统一的项目列表视图
-/// 根据 projectType 参数显示不同类型的项目
 struct ProjectListView: View {
     let projectType: ProjectType
+    let relatedServers: [UUID: DevServer]
+    let weChatInstalled: Bool?
+    @Binding var expandedTerminalProjectIDs: Set<UUID>
+    let onAdd: () -> Void
+    let onBrowser: (BrowserLaunchMode) -> Void
+    let onError: (String) -> Void
 
     @Environment(ProjectService.self) private var projectService
-    @Environment(DevServerDetectionService.self) private var devServerService
     @Environment(ChromeDetectionService.self) private var chromeService
-    @Environment(BrowserDetectionService.self) private var browserDetectionService
-    @State private var showingAddSheet = false
-    @State private var showingError = false
-    @State private var errorMessage = ""
     @State private var projectToRemove: Project?
-    @State private var showingKillAllServersAlert = false
-    @State private var showingKillAllInstancesAlert = false
-    @State private var showingBrowserInstances = false
+    @State private var showingInstances = false
+    @State private var query = ""
+    @State private var filter = ProjectListFilter.all
+
+    private var projects: [Project] { projectService.projects.filter { $0.type == projectType } }
 
     var body: some View {
-        presentedContent
-            .onReceive(NotificationCenter.default.publisher(for: .addDevProject)) { _ in
-                if projectType == .devServer { showingAddSheet = true }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .addMiniAppProject)) { _ in
-                if projectType == .miniApp { showingAddSheet = true }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .devServerProcessStarted)) { notification in
-                guard projectType == .devServer else { return }
-                guard let userInfo = notification.userInfo,
-                      let pid = userInfo["pid"] as? Int32 else { return }
-                devServerService.refreshUntilServerDetected(pid: pid)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .devServerStopped)) { _ in
-                guard projectType == .devServer else { return }
-                devServerService.refresh()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .browserDidOpen)) { _ in
-                guard projectType == .devServer else { return }
-                chromeService.refresh()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .browserInstancesChanged)) { _ in
-                guard projectType == .devServer else { return }
-                chromeService.refresh()
-            }
-            .onChange(of: devServerService.servers.map(\.id)) { _, _ in
-                projectService.reconcileDetectedDevServers(devServerService.servers)
-            }
-            .task {
-                guard projectType == .devServer else { return }
-                browserDetectionService.refreshIfNeeded()
-            }
-    }
-
-    private var projectContent: some View {
-        VStack(spacing: 0) {
-            // 固定的统计卡片区域
-            statisticsSection
-                .padding(AppConfig.UI.extraLargePadding)
-
-            // 可滚动的内容区域
-            if let error = projectService.persistenceError {
-                Label(AppLocalizedFormat(projectService.loadOrMigrationError == nil
-                                         ? "error.project.save_warning" : "error.project.load_warning", error.localizedDescription),
-                      systemImage: "exclamationmark.triangle")
-                    .textSelection(.enabled)
-                    .padding(.horizontal)
-            }
-            if filteredProjects.isEmpty && projectService.persistenceError == nil {
-                emptyStateView
-            } else {
-                contentView
-            }
-        }
-    }
-
-    private var presentedContent: some View {
-        projectContent
-        .sheet(isPresented: $showingAddSheet) {
-            AddProjectSheet(projectType: projectType) { path in
-                projectService.addProject(path: path, type: projectType)
-            }
-        }
-        .confirmationDialog(
-            "确定要移除项目吗？",
-            isPresented: Binding(
-                get: { projectToRemove != nil },
-                set: { if !$0 { projectToRemove = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("移除", role: .destructive) {
-                if let project = projectToRemove {
-                    if case .failure(let error) = projectService.removeProject(project) {
-                        errorMessage = error.localizedDescription
-                        showingError = true
+        let all = projects
+        let visible = all.filter { filter.includes($0, query: query, detected: relatedServers[$0.id] != nil) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                statistics(all)
+                controls(all)
+                if let error = projectService.persistenceError {
+                    Label(AppLocalizedFormat(projectService.loadOrMigrationError == nil
+                                             ? "error.project.save_warning" : "error.project.load_warning", error.localizedDescription),
+                          systemImage: "exclamationmark.triangle")
+                        .textSelection(.enabled)
+                }
+                if visible.isEmpty {
+                    if projectService.isLoading {
+                        ProgressView().frame(maxWidth: .infinity).padding()
+                    } else if all.isEmpty {
+                        if projectService.loadOrMigrationError == nil {
+                            ContentUnavailableView {
+                                Label(AppLocalized(projectType == .devServer ? "暂无开发项目" : "暂无小程序项目"), systemImage: "folder")
+                            } actions: {
+                                Button("添加项目", action: onAdd)
+                            }
+                        }
+                    } else {
+                        ContentUnavailableView {
+                            Label("project.no_matches", systemImage: "magnifyingglass")
+                        } actions: {
+                            Button("filter.clear") { query = ""; filter = .all }
+                        }
+                    }
+                } else {
+                    LazyVStack(spacing: AppConfig.UI.largePadding) {
+                        ForEach(visible) { project in card(project) }
                     }
                 }
             }
-        } message: {
-            if let project = projectToRemove {
-                Text(AppLocalizedFormat("项目 '%@' 将从列表中移除，但不会删除磁盘上的文件。", project.name))
-            }
+            .padding()
         }
-        .alert("错误", isPresented: $showingError) {
-            Button("确定", role: .cancel) { }
-        } message: {
-            Text(errorMessage)
-        }
-        .sheet(isPresented: $showingBrowserInstances) {
-            BrowserInstancesSheet(instances: allBrowserInstances)
-        }
-        .alert("确认关闭所有服务器", isPresented: $showingKillAllServersAlert) {
-            Button("取消", role: .cancel) { }
-            Button("全部关闭", role: .destructive) {
-                devServerService.killAllServers()
-            }
-        } message: {
-            Text("确定要关闭所有运行中的本地服务吗？")
-        }
-        .alert("确认关闭所有实例", isPresented: $showingKillAllInstancesAlert) {
-            Button("取消", role: .cancel) { }
-            Button("全部关闭", role: .destructive) {
-                chromeService.killAllInstances()
-            }
-        } message: {
-            Text(AppLocalizedFormat("确定要关闭所有 %lld 个浏览器实例吗？此操作不可撤销。", Int64(allBrowserInstances.count)))
+        .confirmationDialog("确定要移除项目吗？", isPresented: Binding(
+            get: { projectToRemove != nil }, set: { if !$0 { projectToRemove = nil } }
+        ), titleVisibility: .visible, presenting: projectToRemove) { project in
+            Button("移除", role: .destructive) { report(projectService.removeProject(project)) }
+            Button("取消", role: .cancel) {}
+        } message: { project in
+            Text(AppLocalizedFormat("项目 '%@' 将从列表中移除，但不会删除磁盘上的文件。", project.name))
         }
     }
 
-    // MARK: - Subviews
-
-    private var statisticsSection: some View {
-        StatCardsRow(cards: statisticsCards, joinsCards: true)
-    }
-
-    private var statisticsCards: [StatCardData] {
-        var cards = [
-            StatCardData(
-                icon: "folder",
-                label: AppLocalized("已添加项目"),
-                value: "\(filteredProjects.count)",
-                iconColor: .blue
-            ),
-            StatCardData(
-                icon: "play.circle",
-                label: AppLocalized("运行中项目"),
-                value: "\(filteredProjects.filter { $0.isRunning || findRelatedServer(for: $0) != nil }.count)",
-                iconColor: .green
-            ),
-            StatCardData(
-                icon: "doc.badge.ellipsis",
-                label: AppLocalized("未提交变更"),
-                value: "\(filteredProjects.reduce(0) { $0 + $1.uncommittedFileCount })",
-                iconColor: .orange
-            )
-        ]
-
-        if projectType == .devServer {
-            cards.append(StatCardData(
-                icon: "globe",
-                label: AppLocalized("运行中的实例"),
-                value: "\(allBrowserInstances.count)",
-                iconColor: .blue,
-                isClickable: true,
-                action: { showingBrowserInstances = true }
-            ))
-        } else {
-            cards.append(StatCardData(
-                icon: "app.badge",
-                label: AppLocalized("微信工具"),
-                value: AppLocalized("READY"),
-                iconColor: .green
-            ))
-        }
-
-        return cards
-    }
-
-    private var emptyStateView: some View {
-        VStack(spacing: 20) {
-            Image(systemName: projectType == .devServer ? "server.rack" : "app.badge")
-                .font(.system(size: 64))
-                .foregroundStyle(.secondary)
-            
-            Text(AppLocalized(projectType == .devServer ? "暂无开发项目" : "暂无小程序项目"))
-                .font(.title2)
-                .bold()
-            
-            Text(AppLocalized(projectType == .devServer ? "点击右上角 + 按钮添加开发项目" : "点击右上角 + 按钮添加微信小程序项目"))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 400)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var contentView: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: AppConfig.UI.extraLargePadding) {
-                // 项目列表
-                if !filteredProjects.isEmpty {
-                    projectsListSection
-                }
-            }
-            .padding(.horizontal, AppConfig.UI.extraLargePadding)
-            .padding(.bottom, AppConfig.UI.extraLargePadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var projectsListSection: some View {
-        VStack(alignment: .leading, spacing: AppConfig.UI.mediumPadding) {
-            HStack {
-                Label("我的项目", systemImage: "list.bullet.rectangle")
-                    .font(.headline)
-                
-                Spacer()
-            }
-            .padding(.horizontal, 4)
-
-            LazyVStack(spacing: AppConfig.UI.largePadding) {
-                ForEach(filteredProjects) { project in
-                    ProjectCard(
-                        project: project,
-                        relatedServer: findRelatedServer(for: project),
-                        relatedInstances: getRelatedInstances(for: findRelatedServer(for: project)),
-                        onRemove: { projectToRemove = project },
-                        onSwitchBranch: { switchBranch(for: project, to: $0) },
-                        onDiscardChanges: { _ = projectService.discardChanges(at: project.path) },
-                        onStartServer: { startServer(for: project) },
-                        onStopServer: { stopServer(for: project) },
-                        onRestartServer: { restartServer(for: project) },
-                        onResetMiniAppFileWatching: { resetMiniAppFileWatching(for: project) },
-                        onSwitchStartupMode: { switchStartupMode(for: project, to: $0) },
-                        onRefresh: { refreshProject(project) },
-                        onKillServer: { 
-                            if let server = findRelatedServer(for: project) {
-                                _ = devServerService.killServer(server)
-                            }
-                        },
-                        onKillInstance: { _ = chromeService.killInstance($0) },
-                        onCardTap: { /* 小程序项目点击卡片暂无特定全局动作，内部会处理跳转 */ }
-                    )
-                }
+    private func statistics(_ projects: [Project]) -> some View {
+        let running = projects.filter { $0.isRunning || relatedServers[$0.id] != nil }.count
+        return StatCardsRow(cards: [
+            StatCardData(icon: "folder", labelKey: "已添加项目", value: String(projects.count)),
+            StatCardData(icon: "play.circle", labelKey: "运行中项目", value: String(running), iconColor: .green),
+            StatCardData(icon: "doc.badge.ellipsis", labelKey: "未提交变更",
+                         value: String(projects.reduce(0) { $0 + $1.uncommittedFileCount }), iconColor: .orange)
+        ], joinsCards: true) {
+            if projectType == .devServer {
+                StatCard(data: StatCardData(icon: "globe", labelKey: "运行中的实例", value: String(chromeService.instances.count),
+                                            action: { showingInstances.toggle() }))
+                    .popover(isPresented: $showingInstances) { BrowserInstancesPopover(onKill: closeInstance) }
+            } else {
+                StatCard(data: StatCardData(icon: "app.badge", labelKey: "微信工具",
+                                            value: weChatInstalled.map { AppLocalized($0 ? "wechat.tools_detected" : "wechat.tools_missing") }
+                                                ?? AppLocalized("wechat.checking"),
+                                            iconColor: weChatInstalled == true ? .green : .secondary))
             }
         }
     }
 
-    // MARK: - Logic & Actions
-
-    private var filteredProjects: [Project] {
-        projectService.projects.filter { $0.type == projectType }
-    }
-
-    private var allBrowserInstances: [ChromeInstance] {
-        chromeService.instances
-    }
-
-    private func findRelatedServer(for project: Project) -> DevServer? {
-        let managedProjectPaths = filteredProjects.map(\.path)
-        let normalizedProjectPath = normalizedPath(for: project.path)
-
-        if let runningProcessPID = project.runningProcessPID,
-           let pidMatchedServer = devServerService.servers.first(where: { server in
-               server.id == runningProcessPID
-                   && DevServerProjectMatcher.bestMatchingProjectPath(
-                       for: server,
-                       managedProjectPaths: managedProjectPaths
-                   ) == normalizedProjectPath
-           }) {
-            return pidMatchedServer
-        }
-
-        return devServerService.servers.first { server in
-            DevServerProjectMatcher.bestMatchingProjectPath(
-                for: server,
-                managedProjectPaths: managedProjectPaths
-            ) == normalizedProjectPath
+    private func controls(_ projects: [Project]) -> some View {
+        let ids = Set(projects.filter { ProjectTerminalVisibility.showsToggle(for: $0) }.map(\.id))
+        let allExpanded = ids.isSubset(of: expandedTerminalProjectIDs)
+        return HStack {
+            TextField("project.search", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 280)
+            Picker("project.filter", selection: $filter) {
+                ForEach(ProjectListFilter.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+            Spacer()
+            Button(AppLocalized(allExpanded && !ids.isEmpty ? "project.collapse_logs" : "project.expand_logs")) {
+                if allExpanded { expandedTerminalProjectIDs.subtract(ids) }
+                else { expandedTerminalProjectIDs.formUnion(ids) }
+            }
+            .disabled(ids.isEmpty)
         }
     }
 
-    private func normalizedPath(for path: String) -> String {
-        DevServerProjectMatcher.normalize(path)
+    private func card(_ project: Project) -> some View {
+        let server = relatedServers[project.id]
+        return ProjectCard(
+            project: project, relatedServer: server,
+            relatedInstances: server.map { server in chromeService.instances.filter { $0.isRelated(to: server) } } ?? [],
+            onRemove: { projectToRemove = project },
+            onSwitchBranch: { branch in
+                Task { report(await projectService.switchBranch(at: project.path, to: branch, autoStart: projectType == .devServer)) }
+            },
+            onDiscardChanges: { report(projectService.discardChanges(at: project.path)) },
+            onStartServer: { Task { report(await projectService.replaceAndStartServer(for: project)) } },
+            onStopServer: { Task { report(await projectService.stopServer(for: project)) } },
+            onRestartServer: { Task { report(await projectService.restartServer(for: project)) } },
+            onResetMiniAppFileWatching: { Task { report(await projectService.resetMiniAppFileWatching(for: project)) } },
+            onSwitchStartupMode: { mode in Task { report(await projectService.switchStartupMode(for: project, to: mode)) } },
+            onRefresh: { projectService.refreshProjectStatusAsync(at: project.path) },
+            isProjectTerminalExpanded: Binding(get: { expandedTerminalProjectIDs.contains(project.id) }, set: { expanded in
+                if expanded { expandedTerminalProjectIDs.insert(project.id) }
+                else { expandedTerminalProjectIDs.remove(project.id) }
+            }),
+            onBrowser: onBrowser, onError: onError, onKillInstance: closeInstance
+        )
     }
 
-    private func getRelatedInstances(for server: DevServer?) -> [ChromeInstance] {
-        guard let server = server else { return [] }
-        return chromeService.instances.filter { $0.isRelated(to: server) }
+    private func report<T>(_ result: Result<T, ProjectServiceError>) {
+        if case .failure(let error) = result { onError(error.localizedDescription) }
     }
 
-    private func refreshProject(_ project: Project) {
-        projectService.refreshProjectStatusAsync(at: project.path)
-    }
-
-    private func switchBranch(for project: Project, to branch: String) {
+    private func closeInstance(_ instance: ChromeInstance) {
         Task {
-            let result = await projectService.switchBranch(at: project.path, to: branch, autoStart: projectType == .devServer)
-            switch result {
-            case .success: break
-            case .failure(let error):
-                await MainActor.run {
-                    errorMessage = error.localizedDescription
-                    showingError = true
-                }
-            }
+            do { try await chromeService.killInstance(instance) }
+            catch { showingInstances = false; onError(error.localizedDescription) }
         }
     }
-
-    private func startServer(for project: Project) {
-        Task {
-            let result = await projectService.replaceAndStartServer(for: project)
-            if case .failure(let error) = result {
-                errorMessage = error.localizedDescription
-                showingError = true
-            }
-        }
-    }
-
-    private func stopServer(for project: Project) {
-        Task {
-            _ = await projectService.stopServer(for: project)
-        }
-    }
-
-    private func restartServer(for project: Project) {
-        Task {
-            let result = await projectService.restartServer(for: project)
-            if case .failure(let error) = result {
-                errorMessage = error.localizedDescription
-                showingError = true
-            }
-        }
-    }
-
-    private func resetMiniAppFileWatching(for project: Project) {
-        Task {
-            let result = await projectService.resetMiniAppFileWatching(for: project)
-            if case .failure(let error) = result {
-                errorMessage = error.localizedDescription
-                showingError = true
-            }
-        }
-    }
-
-    private func switchStartupMode(for project: Project, to modeID: String) {
-        Task {
-            let result = await projectService.switchStartupMode(for: project, to: modeID)
-            if case .failure(let error) = result {
-                await MainActor.run {
-                    errorMessage = error.localizedDescription
-                    showingError = true
-                }
-            }
-        }
-    }
-
 }
 
-#Preview {
-    let commandConfigService = CommandConfigService()
-    ProjectListView(projectType: .devServer)
-        .environment(ProjectService(commandConfigService: commandConfigService))
-        .environment(DevServerDetectionService())
-        .environment(ChromeDetectionService())
-        .environment(BrowserDetectionService())
+enum ProjectListFilter: CaseIterable {
+    case all, running, changed
+
+    var title: String {
+        switch self {
+        case .all: AppLocalized("全部")
+        case .running: AppLocalized("运行中")
+        case .changed: AppLocalized("project.changed")
+        }
+    }
+
+    func includes(_ project: Project, query: String, detected: Bool) -> Bool {
+        if self == .running && !(project.isRunning || detected) { return false }
+        if self == .changed && project.uncommittedFileCount == 0 { return false }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return term.isEmpty || [project.name, project.currentBranch, project.path].contains { $0.localizedCaseInsensitiveContains(term) }
+    }
 }

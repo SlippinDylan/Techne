@@ -12,84 +12,108 @@ struct ContentView: View {
     let commandConfigService: CommandConfigService
     let projectService: ProjectService
     let updateController: ApplicationUpdateController
+    let browserLaunchService: BrowserLaunchService
     @Environment(MainWindowNavigationCoordinator.self) private var mainWindowNavigation
 
+    private enum SidebarGroup { case primary, utility }
+    @FocusState private var sidebarFocus: SidebarGroup?
     @State private var selectedItem: SidebarItem? = .devEnvironment
-    @State private var chromeDetectionService = ChromeDetectionService()
-    @State private var devServerDetectionService = DevServerDetectionService()
+    @Environment(ChromeDetectionService.self) private var chromeDetectionService
+    @Environment(DevServerDetectionService.self) private var devServerDetectionService
     @State private var browserDetectionService = BrowserDetectionService()
     @State private var adbDeployViewModel = ADBDeployViewModel()
     @State private var launchSettings = LaunchSettings.shared
-    @State private var showingManualBrowserLaunch = false
+    @AppStorage("expandedTerminalProjectIDs") private var storedExpandedIDs = ""
+    private var expandedTerminalProjectIDs: Binding<Set<UUID>> {
+        Binding(get: {
+            Set(storedExpandedIDs.split(separator: ",").compactMap { UUID(uuidString: String($0)) })
+        }, set: { ids in
+            storedExpandedIDs = ids.map(\.uuidString).sorted().joined(separator: ",")
+        })
+    }
+    @State private var sheet: ProjectSheet?
+    @State private var projectError: String?
+    @State private var weChatInstalled: Bool?
+    @State private var relatedServers: [UUID: DevServer] = [:]
+
+    private struct ShellProjectKey: Equatable {
+        let id: UUID
+        let path: String
+        let pid: Int32?
+    }
+
+    private var shellProjectKeys: [ShellProjectKey] {
+        projectService.projects.compactMap {
+            $0.type == .devServer && $0.runtimeKind == .shell ? ShellProjectKey(id: $0.id, path: $0.path, pid: $0.runningProcessPID) : nil
+        }
+    }
+
+    private func updateRelatedServers() {
+        relatedServers = DevServerProjectMatcher.relatedServers(devServerDetectionService.servers, projects: projectService.projects)
+    }
+
+    private enum ProjectSheet: Identifiable, Hashable {
+        case add(ProjectType)
+        case browser(BrowserLaunchMode)
+        var id: Self { self }
+    }
 
     // LogService 是单例，直接引用
     private var logService: LogService { LogService.shared }
 
     var body: some View {
-        NavigationSplitView {
+        let running = projectService.projects.filter { $0.isRunning || relatedServers[$0.id] != nil }
+        return NavigationSplitView {
             // 侧边栏
-            List(SidebarItem.primaryItems, selection: $selectedItem) { item in
-                Label(item.title, systemImage: item.icon)
-                    .tag(item)
-                    .padding(.vertical, 4)
-            }
-            .scrollIndicators(.hidden)
-            .listStyle(.sidebar)
-            .safeAreaBar(edge: .bottom, alignment: .leading, spacing: 0) {
-                VStack(spacing: 2) {
-                    ForEach(SidebarItem.utilityItems) { item in
-                        utilitySidebarRow(item)
-                    }
+            sidebarList(.primary, items: SidebarItem.primaryItems, running: running)
+                .onKeyPress(.downArrow) {
+                    guard selectedItem == SidebarItem.primaryItems.last else { return .ignored }
+                    selectedItem = SidebarItem.utilityItems.first
+                    sidebarFocus = .utility
+                    return .handled
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity)
-            }
+                .safeAreaBar(edge: .bottom, spacing: 0) {
+                    sidebarList(.utility, items: SidebarItem.utilityItems, running: running)
+                        .frame(height: 80)
+                        .onKeyPress(.upArrow) {
+                            guard selectedItem == SidebarItem.utilityItems.first else { return .ignored }
+                            selectedItem = SidebarItem.primaryItems.last
+                            sidebarFocus = .primary
+                            return .handled
+                        }
+                }
             .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 300)
         } detail: {
             // 详情区域
-            Group {
+            ZStack {
+                projectList(.devServer, page: .devEnvironment)
+                projectList(.miniApp, page: .miniApp)
                 switch selectedItem ?? .devEnvironment {
-                case .devEnvironment:
-                    ProjectListView(projectType: .devServer)
-                        .environment(devServerDetectionService)
-                        .environment(chromeDetectionService)
-                        .environment(browserDetectionService)
-                        .environment(projectService)
-                        .environment(logService)
-                case .miniApp:
-                    ProjectListView(projectType: .miniApp)
-                        .environment(projectService)
-                        .environment(devServerDetectionService)
-                        .environment(chromeDetectionService)
-                        .environment(browserDetectionService)
-                        .environment(logService)
-                case .adbDeploy:
-                    ADBDeployView(viewModel: adbDeployViewModel)
+                case .devEnvironment, .miniApp: EmptyView()
+                case .adbDeploy: ADBDeployView(viewModel: adbDeployViewModel)
                 case .settings:
-                    SettingsContentView(
-                        projectService: projectService,
-                        commandConfigService: commandConfigService,
-                        updateController: updateController
-                    )
-                case .logs:
-                    LogView()
-                        .environment(logService)
+                    SettingsContentView(projectService: projectService, commandConfigService: commandConfigService,
+                                        updateController: updateController)
+                case .logs: LogView()
                 }
             }
+            .environment(projectService)
+            .environment(logService)
+            .environment(browserDetectionService)
             .navigationTitle(navigationTitle)
             .navigationSubtitle(navigationSubtitle)
-            .sheet(isPresented: $showingManualBrowserLaunch) {
-                ManualBrowserLaunchSheet(browsers: browserDetectionService.installedBrowsers) { request in
-                    let result = await BrowserLaunchService().launchBrowser(request)
-                    switch result {
-                    case .success:
-                        return .success(())
-                    case .failure(let error):
-                        return .failure(error)
-                    }
+            .sheet(item: $sheet) { target in
+                switch target {
+                case .add(let type):
+                    AddProjectSheet(projectType: type) { projectService.addProject(path: $0, type: type) }
+                case .browser(let target):
+                    BrowserLaunchSheet(target: target, service: browserLaunchService)
+                        .environment(browserDetectionService)
                 }
             }
+            .alert("错误", isPresented: Binding(get: { projectError != nil }, set: { if !$0 { projectError = nil } })) {
+                Button("确定", role: .cancel) {}
+            } message: { Text(projectError ?? "") }
             .toolbar {
                 let item = selectedItem ?? .devEnvironment
                 if item == .devEnvironment || item == .miniApp {
@@ -124,11 +148,7 @@ struct ContentView: View {
 
                     ToolbarItem(placement: .primaryAction) {
                         Button(action: {
-                            if item == .devEnvironment {
-                                NotificationCenter.default.post(name: .addDevProject, object: nil)
-                            } else if item == .miniApp {
-                                NotificationCenter.default.post(name: .addMiniAppProject, object: nil)
-                            }
+                            sheet = .add(item == .devEnvironment ? .devServer : .miniApp)
                         }) {
                             Label(
                                 AppLocalized(item == .devEnvironment ? "添加服务" : "添加项目"),
@@ -148,6 +168,15 @@ struct ContentView: View {
                 selectedItem = oldValue ?? .devEnvironment
             }
         }
+        .onChange(of: shellProjectKeys, initial: true) { updateRelatedServers() }
+        .onChange(of: projectService.projects.map(\.path)) { updateRelatedServers() }
+        .onChange(of: devServerDetectionService.servers) { updateRelatedServers() }
+        .task(id: selectedItem) {
+            if selectedItem == .miniApp { weChatInstalled = WeChatDevToolsService().isInstalled }
+        }
+        .onChange(of: projectService.projects.map(\.id)) { _, ids in
+            if projectService.loadOrMigrationError == nil { expandedTerminalProjectIDs.wrappedValue.formIntersection(ids) }
+        }
         .onAppear {
             applyPendingSidebarSelection()
         }
@@ -158,22 +187,35 @@ struct ContentView: View {
 
     // MARK: - Helper Views & Methods
 
-    private func utilitySidebarRow(_ item: SidebarItem) -> some View {
-        let isSelected = selectedItem == item
+    private func projectList(_ type: ProjectType, page: SidebarItem) -> some View {
+        let active = (selectedItem ?? .devEnvironment) == page
+        return ProjectListView(projectType: type, relatedServers: relatedServers, weChatInstalled: weChatInstalled,
+                               expandedTerminalProjectIDs: expandedTerminalProjectIDs, onAdd: { sheet = .add(type) },
+                               onBrowser: { sheet = .browser($0) }, onError: { projectError = $0 })
+            .opacity(active ? 1 : 0)
+            .disabled(!active)
+            .allowsHitTesting(active)
+            .accessibilityHidden(!active)
+    }
 
-        return Button {
-            selectedItem = item
-        } label: {
+    private func sidebarList(_ group: SidebarGroup, items: [SidebarItem], running: [Project]) -> some View {
+        List(items, selection: Binding(
+            get: { selectedItem.flatMap { items.contains($0) ? $0 : nil } },
+            set: { if let item = $0 { selectedItem = item } }
+        )) { item in
+            let count = switch item {
+            case .devEnvironment: running.filter { $0.type == .devServer }.count
+            case .miniApp: running.filter { $0.type == .miniApp }.count
+            default: 0
+            }
             Label(item.title, systemImage: item.icon)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
+                .badge(count)
+                .padding(.vertical, 4)
+                .tag(item)
+                .accessibilityAddTraits(item == selectedItem ? .isSelected : [])
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(isSelected ? Color.white : Color.primary)
-        .background(isSelected ? Color.accentColor : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .listStyle(.sidebar)
+        .focused($sidebarFocus, equals: group)
     }
 
     private func applyPendingSidebarSelection() {
@@ -185,6 +227,7 @@ struct ContentView: View {
 
     private func refreshCurrentSidebarItem(_ item: SidebarItem) {
         projectService.refreshAll()
+        if item == .miniApp { weChatInstalled = WeChatDevToolsService().isInstalled }
 
         if item == .devEnvironment {
             devServerDetectionService.refresh()
@@ -194,8 +237,7 @@ struct ContentView: View {
     }
 
     private func presentManualBrowserLaunch() {
-        browserDetectionService.refresh()
-        showingManualBrowserLaunch = true
+        sheet = .browser(.manual)
     }
 
     private var navigationTitle: String {
@@ -259,10 +301,13 @@ struct ContentViewPreviewEnvironment {
         ContentView(
             commandConfigService: commandConfigService,
             projectService: projectService,
-            updateController: ApplicationUpdateController(updaterEnabled: false)
+            updateController: ApplicationUpdateController(updaterEnabled: false),
+            browserLaunchService: BrowserLaunchService()
         )
         .environment(LaunchSettings.shared)
         .environment(navigationCoordinator)
+        .environment(DevServerDetectionService())
+        .environment(ChromeDetectionService())
     }
 }
 
@@ -419,39 +464,24 @@ struct SettingsContentView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
 
                             HStack(spacing: 10) {
-                                CleanMyMacButton(
-                                    title: AppLocalized("导出备份"),
-                                    icon: nil,
-                                    action: {
-                                        backupDocument = BackupService.makeDocument(
-                                            projects: projectService.projects,
-                                            commandConfigs: commandConfigService.configs
-                                        )
-                                        exportingBackup = true
-                                    },
-                                    style: .secondary,
-                                    isDestructive: false
-                                )
+                                Button("导出备份") {
+                                    backupDocument = BackupService.makeDocument(
+                                        projects: projectService.projects,
+                                        commandConfigs: commandConfigService.configs
+                                    )
+                                    exportingBackup = true
+                                }
+                                .buttonStyle(.glass)
 
-                                CleanMyMacButton(
-                                    title: AppLocalized("导入备份"),
-                                    icon: nil,
-                                    action: {
-                                        importingBackup = true
-                                    },
-                                    style: .secondary,
-                                    isDestructive: false
-                                )
+                                Button("导入备份") {
+                                    importingBackup = true
+                                }
+                                .buttonStyle(.glass)
 
-                                CleanMyMacButton(
-                                    title: AppLocalized("打开数据目录"),
-                                    icon: nil,
-                                    action: {
-                                        BackupService.revealAppSupportDirectory()
-                                    },
-                                    style: .secondary,
-                                    isDestructive: false
-                                )
+                                Button("打开数据目录") {
+                                    BackupService.revealAppSupportDirectory()
+                                }
+                                .buttonStyle(.glass)
                             }
                         }
                         .padding(.horizontal, 16)

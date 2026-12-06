@@ -42,11 +42,6 @@ final class BrowserDetectionService {
         installedBrowsers = detectInstalledBrowsers()
     }
 
-    func refreshIfNeeded() {
-        guard installedBrowsers.isEmpty else { return }
-        refresh()
-    }
-
     nonisolated static func resolveDefaultBrowserBundleID() -> String? {
         guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: browserResolutionURL) else {
             return nil

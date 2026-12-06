@@ -5,6 +5,7 @@
 //  Created by SlippinDylan on 2025/12/14.
 //
 
+import Combine
 import Foundation
 import Observation
 
@@ -14,38 +15,67 @@ final class DevServerDetectionService {
     var servers: [DevServer] = []
     var isLoading: Bool = false
 
-    private let logService = LogService.shared
+    private let logService: LogService
+    private let scan: () async throws -> [DevServer]
     private var pendingDetectionTasks: [Int32: Task<Void, Never>] = [:]
 
-    init() {
-        // 初始化时不自动刷新，等待手动触发
+    private var refreshPending = false
+    private var subscriptions = Set<AnyCancellable>()
+    private let onScan: ([DevServer]) -> Void
+
+    init(notifications: NotificationCenter = .default, logService: LogService = .shared,
+         scan: @escaping () async throws -> [DevServer] = { try await detectServers(using: SystemProcessInspector.makeListeningTCPTask()) },
+         onScan: @escaping ([DevServer]) -> Void = { _ in }) {
+        self.logService = logService
+        self.scan = scan
+        self.onScan = onScan
+        notifications.publisher(for: .devServerProcessStarted)
+            .receive(on: DispatchQueue.main)
+            .compactMap { $0.userInfo?["pid"] as? Int32 }
+            .sink { [weak self] pid in self?.refreshUntilServerDetected(pid: pid) }
+            .store(in: &subscriptions)
+        notifications.publisher(for: .devServerStopped)
+            .sink { [weak self] notification in
+                guard let self, let path = notification.userInfo?["path"] as? String,
+                      let paths = notification.userInfo?["managedPaths"] as? [String] else { return }
+                let stoppedPath = ProjectPath.canonical(path)
+                servers.removeAll { DevServerProjectMatcher.bestMatchingProjectPath(for: $0, managedProjectPaths: paths) == stoppedPath }
+                refresh()
+            }
+            .store(in: &subscriptions)
     }
 
     // MARK: - Public Methods
 
     /// 扫描所有开发服务器
     func refresh() {
-        guard !isLoading else { return }
+        guard !isLoading else { refreshPending = true; return }
 
         logService.info(AppLocalized("log.dev_server.scan_started"), category: AppLocalized("log.category.server_detection"))
         isLoading = true
 
-        Task.detached { [weak self] in
-            let foundServers = await self?.detectAllDevServersAsync() ?? []
-
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.servers = foundServers
-                self.isLoading = false
-                if foundServers.isEmpty {
-                    self.logService.warning(AppLocalized("log.dev_server.none_found"), category: AppLocalized("log.category.server_detection"))
-                } else {
-                    self.logService.success(AppLocalizedFormat("log.dev_server.scan_completed", Int64(foundServers.count)), category: AppLocalized("log.category.server_detection"))
-                    for server in foundServers {
-                        self.logService.info(AppLocalizedFormat("log.dev_server.found", server.projectName, Int64(server.port)), category: AppLocalized("log.category.server_detection"))
+        Task {
+            repeat {
+                refreshPending = false
+                do {
+                    let foundServers = try await scan()
+                    // A stop or refresh during this scan makes its snapshot obsolete.
+                    guard !refreshPending else { continue }
+                    servers = foundServers
+                    onScan(foundServers)
+                    if foundServers.isEmpty {
+                        logService.warning(AppLocalized("log.dev_server.none_found"), category: AppLocalized("log.category.server_detection"))
+                    } else {
+                        logService.success(AppLocalizedFormat("log.dev_server.scan_completed", Int64(foundServers.count)), category: AppLocalized("log.category.server_detection"))
+                        for server in foundServers {
+                            logService.info(AppLocalizedFormat("log.dev_server.found", server.projectName, Int64(server.port)), category: AppLocalized("log.category.server_detection"))
+                        }
                     }
+                } catch {
+                    logService.error(error.localizedDescription, category: AppLocalized("log.category.server_detection"))
                 }
-            }
+            } while refreshPending
+            isLoading = false
         }
     }
 
@@ -84,74 +114,16 @@ final class DevServerDetectionService {
 
     // MARK: - Private Methods
 
-    /// 检测所有开发服务器（异步版本，在后台线程执行）
-    private nonisolated func detectAllDevServersAsync() async -> [DevServer] {
-        guard let task = SystemProcessInspector.makeListeningTCPTask() else {
-            return []
+    @concurrent
+    static func detectServers(using task: Process?) async throws -> [DevServer] {
+        guard let task else { throw CocoaError(.executableNotLoadable) }
+        let result = try await ProcessUtils.runAndCapture(task)
+        if result.terminationStatus == 1 && result.standardError.isEmpty { return [] }
+        guard result.terminationStatus == 0 else {
+            let detail = AppLocalizedFormat("error.process.command_exit", "lsof", result.terminationStatus)
+            throw NSError(domain: "DevServerDetection", code: Int(result.terminationStatus),
+                          userInfo: [NSLocalizedDescriptionKey: detail + "\n" + String(decoding: result.standardError, as: UTF8.self)])
         }
-
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = Pipe()
-
-        do {
-            let terminationStatus = try await ProcessUtils.runAndWaitForTermination(task)
-
-            guard terminationStatus == 0 else {
-                return []
-            }
-
-            let data = try await pipe.fileHandleForReading.bytes.reduce(into: Data()) { $0.append($1) }
-            if let output = String(data: data, encoding: .utf8) {
-                return DevServerParser().parseDevServers(from: output)
-            }
-        } catch {
-            return []
-        }
-
-        return []
-    }
-
-    // MARK: - Server Control
-
-    /// 关闭单个服务器
-    func killServer(_ server: DevServer) -> Bool {
-        logService.info(AppLocalizedFormat("log.dev_server.closing", server.projectName, server.id), category: AppLocalized("log.category.server"))
-
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/kill")
-        task.arguments = ["-TERM", "\(server.id)"]
-
-        do {
-            let terminationStatus = try ProcessUtils.runAndWaitForTerminationSync(task, errorDomain: "DevServerDetectionService")
-
-            let success = terminationStatus == 0
-
-            if success {
-                logService.success(AppLocalizedFormat("log.dev_server.closed", server.projectName), category: AppLocalized("log.category.server"))
-            } else {
-                logService.error(AppLocalizedFormat("log.dev_server.close_failed", server.projectName), category: AppLocalized("log.category.server"))
-            }
-
-            // 等待一下再刷新
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(AppConfig.UI.refreshDelay))
-                self?.refresh()
-            }
-
-            return success
-        } catch {
-            logService.error(AppLocalizedFormat("log.dev_server.close_error", error.localizedDescription), category: AppLocalized("log.category.server"))
-            return false
-        }
-    }
-
-    /// 关闭所有服务器
-    func killAllServers() {
-        logService.info(AppLocalizedFormat("log.dev_server.closing_all", Int64(servers.count)), category: AppLocalized("log.category.server"))
-
-        for server in servers {
-            _ = killServer(server)
-        }
+        return await DevServerParser().parseDevServers(from: String(decoding: result.standardOutput, as: UTF8.self))
     }
 }

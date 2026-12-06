@@ -80,11 +80,23 @@ struct Project: Identifiable, Codable, Equatable, Sendable {
 
     // MARK: - 运行时状态（不持久化）
 
+    // A lifecycle event supersedes runtime observations already in flight.
+    private var runtimeGeneration = UUID()
     var isRunning: Bool = false
     var runningProcessPID: Int32? = nil
     var uncommittedFileCount: Int = 0
     var terminalOutput: String = ""
     var transitionState: ProjectTransitionState = .idle
+
+    mutating func recordShellProcess(pid: Int32?) {
+        runtimeGeneration = UUID()
+        runningProcessPID = pid
+        isRunning = pid != nil
+    }
+
+    func acceptsRuntimeSample(from snapshot: Project) -> Bool {
+        runtimeKind == .shell && transitionState == .idle && runtimeGeneration == snapshot.runtimeGeneration
+    }
 
     // MARK: - 初始化
 

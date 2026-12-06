@@ -44,24 +44,14 @@ struct TerminalPanel<ToolbarContent: View>: View {
             padding: configuration.viewport.padding
         )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .modify { view in
-                if let explicitHeight {
-                    view.frame(height: explicitHeight)
-                } else {
-                    switch configuration.viewport.sizing {
-                    case .fixed(let height):
-                        view.frame(height: height)
-                    case .flexible:
-                        view
-                    }
-                }
-            }
-            .background(configuration.palette.viewportBackground.resolvedColor)
-            .clipShape(RoundedRectangle(cornerRadius: configuration.viewport.cornerRadius))
-            .overlay(
-                RoundedRectangle(cornerRadius: configuration.viewport.cornerRadius)
-                    .stroke(configuration.palette.viewportBorder.resolvedColor, lineWidth: 1)
-            )
+            .frame(height: viewportHeight)
+            .consoleViewportSurface(configuration)
+    }
+
+    private var viewportHeight: CGFloat? {
+        if let explicitHeight { return explicitHeight }
+        if case .fixed(let height) = configuration.viewport.sizing { return height }
+        return nil
     }
 
     private var displayedText: String {

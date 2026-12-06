@@ -98,37 +98,10 @@ struct ConsolePanelStyleTests {
 
     @MainActor
     @Test
-    func embeddedConsoleSectionUsesSharedCompactPaddingAroundViewport() {
-        let hostedView = makeHostedView(
-            rootView: EmbeddedConsoleSection(
-                output: "Output line",
-                emptyText: "Empty"
-            )
-            .frame(width: 480)
-        )
-
-        let expectedHeight = ConsolePanelStyle.embeddedTerminalViewportHeight + (EmbeddedConsoleSection.outerPadding * 2)
-        let measuredHeight = hostedView.fittingSize.height
-
-        #expect(abs(measuredHeight - expectedHeight) <= 2)
-    }
-
-    @MainActor
-    @Test
-    func embeddedConsoleSectionAllowsZeroOuterPaddingForFlushCardLayouts() {
-        let hostedView = makeHostedView(
-            rootView: EmbeddedConsoleSection(
-                output: "Output line",
-                emptyText: "Empty",
-                outerPadding: 0
-            )
-            .frame(width: 480)
-        )
-
-        let expectedHeight = ConsolePanelStyle.embeddedTerminalViewportHeight
-        let measuredHeight = hostedView.fittingSize.height
-
-        #expect(abs(measuredHeight - expectedHeight) <= 2)
+    func explicitTerminalHeightOverridesTheEmbeddedDefault() {
+        let panel = TerminalPanel(output: "Output line", emptyText: "Empty", height: 160)
+        let hostedView = makeHostedView(rootView: panel.frame(width: 480))
+        #expect(abs(hostedView.fittingSize.height - 160) <= 2)
     }
 
     @MainActor

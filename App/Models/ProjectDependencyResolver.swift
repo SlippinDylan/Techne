@@ -7,7 +7,7 @@ struct ProjectDependencyState: Equatable, Sendable {
     let hasInstallArtifact: Bool
 }
 
-enum ProjectDependencyResolver {
+nonisolated enum ProjectDependencyResolver {
     private static let lockfileNames = [
         "npm-shrinkwrap.json",
         "package-lock.json",

@@ -22,23 +22,34 @@ struct AddProjectSheet: View {
     @State private var showingFilePicker = false
     @State private var addErrorMessage: String?
 
+    @State private var projectAnalysis: Result<ProjectCommandSnapshot, ProjectAnalysisError>?
+
     var body: some View {
-        VStack(spacing: 0) {
-            headerView
-            Divider()
-            formView
+        AppSheetContainer(
+            title: AppLocalized(projectType == .devServer ? "添加开发项目" : "添加小程序项目"),
+            primaryTitle: AppLocalized("添加"), primaryAction: add,
+            primaryDisabled: projectPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ) {
+            projectPathField
+            ScrollView { autoDetectionSection }.frame(maxHeight: 330)
         }
         .frame(width: Layout.sheetWidth)
-        .fixedSize(horizontal: false, vertical: true)
+        .task(id: projectPath) {
+            projectAnalysis = nil
+            let path = projectPath.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !path.isEmpty else { return }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            let analysis = await Self.analyze(type: projectType, path: path)
+            if !Task.isCancelled { projectAnalysis = analysis }
+        }
         .fileImporter(
             isPresented: $showingFilePicker,
             allowedContentTypes: [.folder],
             allowsMultipleSelection: false
         ) { result in
-            guard case .success(let urls) = result, let url = urls.first else {
-                return
-            }
-            projectPath = url.path
+            do { if let url = try result.get().first { projectPath = url.path } }
+            catch let error as CocoaError where error.code == .userCancelled { return }
+            catch { addErrorMessage = error.localizedDescription }
         }
         .alert(
             "无法添加项目",
@@ -53,47 +64,25 @@ struct AddProjectSheet: View {
         }
     }
 
-    private var headerView: some View {
-        HStack {
-            Text(AppLocalized(projectType == .devServer ? "添加开发项目" : "添加小程序项目"))
-                .font(.system(size: AppConfig.UI.titleFontSize, weight: .semibold))
-
-            Spacer()
-
-            Button(action: { dismiss() }) {
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.secondary)
-                    .font(.system(size: 18))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(AppConfig.UI.extraLargePadding)
-    }
-
-    private var formView: some View {
-        VStack(alignment: .leading, spacing: AppConfig.UI.extraLargeSpacing) {
-            projectPathField
-            autoDetectionSection
-
-            actionButtons
-        }
-        .padding(AppConfig.UI.extraLargePadding)
+    @concurrent private static func analyze(type: ProjectType, path: String) async -> Result<ProjectCommandSnapshot, ProjectAnalysisError> {
+        ProjectCommandSnapshotResolver.analyzedSnapshot(for: type, path: ProjectPath.canonical(path))
     }
 
     private var projectPathField: some View {
-        VStack(alignment: .leading, spacing: AppConfig.UI.mediumSpacing) {
+        VStack(alignment: .leading) {
             Text("项目路径")
-                .font(.system(size: AppConfig.UI.mediumFontSize, weight: .medium))
-
-            TextField("请输入项目路径", text: $projectPath)
-                .textFieldStyle(.plain)
-                .projectInputFieldSurface(height: 44)
-                .overlay(
-                    Button(action: { showingFilePicker = true }) {
-                        Color.clear.contentShape(Rectangle())
+            InteractivePathField(leadingSystemImage: "folder", editablePath: $projectPath,
+                                 placeholder: AppLocalized("请输入项目路径"), browse: { showingFilePicker = true },
+                                 onFile: { result in
+                do {
+                    let url = try result.get()
+                    guard try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+                        addErrorMessage = AppLocalized("project.choose_folder")
+                        return
                     }
-                    .buttonStyle(.plain)
-                )
+                    projectPath = url.path
+                } catch { addErrorMessage = error.localizedDescription }
+            }) { EmptyView() }
         }
     }
 
@@ -169,40 +158,13 @@ struct AddProjectSheet: View {
         }
     }
 
-    private var actionButtons: some View {
-        HStack(spacing: AppConfig.UI.largeSpacing) {
-            Spacer()
-
-            Button("取消") {
-                dismiss()
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.capsule)
-            .controlSize(.extraLarge)
-
-            Button("添加") {
-                switch onAdd(projectPath) {
-                case .success:
-                    dismiss()
-                case .failure(let error):
-                    addErrorMessage = error.localizedDescription
-                }
-            }
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.capsule)
-            .controlSize(.extraLarge)
-            .disabled(projectPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    private func add() {
+        switch onAdd(projectPath) {
+        case .success: dismiss()
+        case .failure(let error): addErrorMessage = error.localizedDescription
         }
     }
 
-    private var projectAnalysis: Result<ProjectCommandSnapshot, ProjectAnalysisError>? {
-        let trimmedPath = projectPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedPath.isEmpty else {
-            return nil
-        }
-
-        return ProjectCommandSnapshotResolver.analyzedSnapshot(for: projectType, path: trimmedPath)
-    }
 }
 
 #Preview {

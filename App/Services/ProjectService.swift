@@ -39,11 +39,14 @@ final class ProjectService {
 
     // MARK: - Dependencies
 
+    typealias StatusReader = @Sendable (String, Int32?) async -> (branch: String?, fileCount: Int, isRunning: Bool)
+    private let readStatus: StatusReader
+    private let notifications: NotificationCenter
     private let processService: ProcessService
     private let persistenceService: PersistenceService<Project>
-    private let logService = LogService.shared
+    private let logService: LogService
     private let operationsManager = ProjectOperationsManager()
-    @ObservationIgnored private lazy var processManager = ProcessManager(processService: processService) { [weak self] in
+    @ObservationIgnored private lazy var processManager = ProcessManager(processService: processService, logService: logService) { [weak self] in
         self?.projects.map(\.path) ?? []
     }
     private let terminalHandler = TerminalOutputHandler()
@@ -63,8 +66,14 @@ final class ProjectService {
         processService: ProcessService = .shared,
         weChatDevToolsService: WeChatDevToolsService = WeChatDevToolsService(),
         persistenceService: PersistenceService<Project> = PersistenceService(filename: "projects.json"),
+        notifications: NotificationCenter = .default,
+        logService: LogService = .shared,
+        readStatus: @escaping StatusReader = BackgroundWorker.shared.getProjectStatus(path:pid:),
         startupBehavior: ProjectServiceStartupBehavior = .restoreAndRefresh
     ) {
+        self.readStatus = readStatus
+        self.logService = logService
+        self.notifications = notifications
         self.commandConfigService = commandConfigService
         self.processService = processService
         self.weChatDevToolsService = weChatDevToolsService
@@ -81,6 +90,7 @@ final class ProjectService {
             currentRefreshTask?.cancel()
             
             isLoading = true
+            let readStatus = self.readStatus
             let currentProjects = projects
             let processService = processService
             
@@ -100,7 +110,7 @@ final class ProjectService {
                     // MARK: - 依据：在每一轮耗时计算前检查取消标志
                     if Task.isCancelled { return }
                     
-                    let status = await BackgroundWorker.shared.getProjectStatus(path: updated[i].path, pid: updated[i].runningProcessPID)
+                    let status = await readStatus(updated[i].path, updated[i].runningProcessPID)
                     updated[i].currentBranch = status.branch ?? ""
                     updated[i].uncommittedFileCount = status.fileCount
                     if let runtimeMatch = runtimeMatches[updated[i].id] {
@@ -120,13 +130,12 @@ final class ProjectService {
                 await MainActor.run { [weak self] in
                     guard !Task.isCancelled, let self else { return }
                     for refreshedProject in updated {
-                        guard let index = self.projects.firstIndex(where: { $0.id == refreshedProject.id }) else {
+                        guard let index = self.projects.firstIndex(where: { $0.id == refreshedProject.id && $0.path == refreshedProject.path }) else {
                             continue
                         }
                         self.projects[index].currentBranch = refreshedProject.currentBranch
                         self.projects[index].uncommittedFileCount = refreshedProject.uncommittedFileCount
-                        if self.projects[index].transitionState == .idle,
-                           self.projects[index].runtimeKind != .weChatNative {
+                        if self.projects[index].acceptsRuntimeSample(from: refreshedProject) {
                             self.projects[index].isRunning = refreshedProject.isRunning
                             self.projects[index].runningProcessPID = refreshedProject.runningProcessPID
                         }
@@ -145,22 +154,14 @@ final class ProjectService {
 
     /// 单个项目刷新 (不受全局熔断影响)
     nonisolated func refreshProjectStatusAsync(at path: String) {
-        Task { @MainActor in
+        Task(priority: .utility) { @MainActor in
             guard let project = self.projects.first(where: { $0.path == path }) else { return }
-            let pid = project.runningProcessPID
-            
-            Task.detached(priority: .utility) {
-                let status = await BackgroundWorker.shared.getProjectStatus(path: path, pid: pid)
-                
-                await MainActor.run {
-                    if let index = self.projects.firstIndex(where: { $0.id == project.id }) {
-                        self.projects[index].currentBranch = status.branch ?? ""
-                        self.projects[index].uncommittedFileCount = status.fileCount
-                        if self.projects[index].runtimeKind != .weChatNative, self.projects[index].transitionState == .idle {
-                            self.projects[index].isRunning = status.isRunning
-                        }
-                    }
-                }
+            let status = await readStatus(path, project.runningProcessPID)
+            guard let index = projects.firstIndex(where: { $0.id == project.id && $0.path == path }) else { return }
+            projects[index].currentBranch = status.branch ?? ""
+            projects[index].uncommittedFileCount = status.fileCount
+            if projects[index].acceptsRuntimeSample(from: project) {
+                projects[index].isRunning = status.isRunning
             }
         }
     }
@@ -513,8 +514,7 @@ final class ProjectService {
         }
 
         activeRunIDs[project.id] = nil
-        projects[index].runningProcessPID = nil
-        projects[index].isRunning = false
+        projects[index].recordShellProcess(pid: nil)
         projects[index].transitionState = .idle
         guard isShuttingDown == false else {
             return .failure(.processStartFailed(AppLocalized("退出 Techne")))
@@ -553,8 +553,7 @@ final class ProjectService {
             switch result {
             case .success:
                 activeRunIDs[project.id] = nil
-                projects[index].runningProcessPID = nil
-                projects[index].isRunning = false
+                projects[index].recordShellProcess(pid: nil)
             case .failure(let error):
                 failures.append(
                     ProjectShutdownFailure(
@@ -743,7 +742,7 @@ final class ProjectService {
         case .success:
             resetProjectStartupState(at: index)
             appendSystemTerminalMessage(AppLocalized("terminal.project.development_service_stopped"), for: project.id)
-            NotificationCenter.default.post(name: .devServerStopped, object: nil, userInfo: ["path": project.path])
+            notifyDevServerStopped(project)
         case .failure(let error):
             appendSystemTerminalMessage(AppLocalizedFormat("terminal.project.development_service_stop_failed", error.localizedDescription), for: project.id)
         }
@@ -782,8 +781,7 @@ final class ProjectService {
     ) {
         guard let index = projects.firstIndex(where: { $0.id == project.id }) else { return }
 
-        projects[index].runningProcessPID = pid
-        projects[index].isRunning = true
+        projects[index].recordShellProcess(pid: pid)
     }
 
     @MainActor
@@ -822,8 +820,7 @@ final class ProjectService {
                 saveProjects()
             }
         case .startCommandStarted(let pid):
-            projects[index].runningProcessPID = pid
-            projects[index].isRunning = true
+            projects[index].recordShellProcess(pid: pid)
             postDevServerDetectionIfNeeded(for: project.id, path: project.path, pid: pid)
         }
     }
@@ -835,7 +832,7 @@ final class ProjectService {
         guard devServerDetectionTriggeredProjectIDs.contains(projectID) == false else { return }
 
         devServerDetectionTriggeredProjectIDs.insert(projectID)
-        NotificationCenter.default.post(
+        notifications.post(
             name: .devServerProcessStarted,
             object: nil,
             userInfo: ["pid": pid, "path": path]
@@ -851,8 +848,7 @@ final class ProjectService {
     private func resetProjectStartupState(at index: Int) {
         let projectID = projects[index].id
         clearDevServerDetectionTrigger(for: projectID)
-        projects[index].runningProcessPID = nil
-        projects[index].isRunning = false
+        projects[index].recordShellProcess(pid: nil)
         projects[index].transitionState = .idle
     }
 
@@ -873,6 +869,13 @@ final class ProjectService {
     private func handleProjectStartupCompletion(_ completion: ProjectStartupCompletion, for projectID: UUID) {
         guard let index = projects.firstIndex(where: { $0.id == projectID }) else { return }
 
+        let project = projects[index]
+        if project.type == .devServer && project.runtimeKind == .shell {
+            resetProjectStartupState(at: index)
+            notifyDevServerStopped(project)
+            return
+        }
+
         switch completion {
         case .exited(let exitCode):
             if exitCode != 0 || projects[index].transitionState != .idle {
@@ -885,42 +888,24 @@ final class ProjectService {
         }
     }
 
+    private func notifyDevServerStopped(_ project: Project) {
+        notifications.post(name: .devServerStopped, object: self,
+                           userInfo: ["path": project.path, "managedPaths": projects.map(\.path)])
+    }
+
     @MainActor
     func reconcileDetectedDevServers(_ servers: [DevServer]) {
-        let managedProjectPaths = projects
-            .filter { $0.type == .devServer }
-            .map(\.path)
-
-        for index in projects.indices where projects[index].type == .devServer {
-            let normalizedProjectPath = DevServerProjectMatcher.normalize(projects[index].path)
-            let pidMatchedServer = projects[index].runningProcessPID.flatMap { pid in
-                servers.first { server in
-                    server.id == pid
-                        && DevServerProjectMatcher.bestMatchingProjectPath(
-                            for: server,
-                            managedProjectPaths: managedProjectPaths
-                        ) == normalizedProjectPath
-                }
-            }
-            let pathMatchedServer = servers.first { server in
-                DevServerProjectMatcher.bestMatchingProjectPath(
-                    for: server,
-                    managedProjectPaths: managedProjectPaths
-                ) == normalizedProjectPath
-            }
-            let matchedServer = pidMatchedServer ?? pathMatchedServer
-
-            if let matchedServer {
-                projects[index].runningProcessPID = matchedServer.id
-                projects[index].isRunning = true
+        let related = DevServerProjectMatcher.relatedServers(servers, projects: projects)
+        for index in projects.indices where projects[index].type == .devServer && projects[index].runtimeKind == .shell {
+            if let matchedServer = related[projects[index].id] {
+                projects[index].recordShellProcess(pid: matchedServer.id)
 
                 if projects[index].transitionState == .starting {
                     projects[index].transitionState = .idle
                 }
                 clearDevServerDetectionTrigger(for: projects[index].id)
             } else if projects[index].transitionState == .stopping {
-                projects[index].runningProcessPID = nil
-                projects[index].isRunning = false
+                projects[index].recordShellProcess(pid: nil)
                 projects[index].transitionState = .idle
                 clearDevServerDetectionTrigger(for: projects[index].id)
             }
@@ -955,7 +940,7 @@ final class ProjectService {
         } catch {
             loadOrMigrationError = error
             persistenceError = error
-            AppLogError(error.localizedDescription)
+            logService.error(error.localizedDescription)
         }
         synchronizeMonitorsWithProjects()
         if shouldRefresh { refreshAll() }
@@ -979,7 +964,7 @@ final class ProjectService {
             projects = proposed
         case .failure(let error):
             persistenceError = error
-            AppLogError(error.localizedDescription)
+            logService.error(error.localizedDescription)
         }
         return result
     }

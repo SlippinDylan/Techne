@@ -111,6 +111,8 @@ struct WeChatDevToolsService: Sendable {
         }
     }
 
+    var isInstalled: Bool { cliURL() != nil }
+
     private func cliURL() -> URL? {
         let preferredAppNames = ["wechatwebdevtools.app", "微信开发者工具.app"]
         for directory in applicationDirectories {

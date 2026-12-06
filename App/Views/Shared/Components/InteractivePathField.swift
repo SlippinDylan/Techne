@@ -25,103 +25,80 @@ extension View {
 
 struct InteractivePathField<TrailingContent: View>: View {
     let leadingSystemImage: String
-    let text: String?
+    var editablePath: Binding<String>?
+    var text: String?
     let placeholder: String
-    let usesMonospacedText: Bool
-    let height: CGFloat
-    let acceptedDropTypes: [String]
-    let action: () -> Void
-    let onDropProviders: (([NSItemProvider]) -> Bool)?
+    var height: CGFloat = 44
+    let browse: () -> Void
+    var onDropStarted: () -> Void = {}
+    let onFile: (Result<URL, Error>) -> Void
     @ViewBuilder let trailingContent: () -> TrailingContent
-
-    init(
-        leadingSystemImage: String,
-        text: String?,
-        placeholder: String,
-        usesMonospacedText: Bool = true,
-        height: CGFloat = 44,
-        acceptedDropTypes: [String] = [UTType.fileURL.identifier],
-        action: @escaping () -> Void,
-        onDropProviders: (([NSItemProvider]) -> Bool)? = nil,
-        @ViewBuilder trailingContent: @escaping () -> TrailingContent
-    ) {
-        self.leadingSystemImage = leadingSystemImage
-        self.text = text
-        self.placeholder = placeholder
-        self.usesMonospacedText = usesMonospacedText
-        self.height = height
-        self.acceptedDropTypes = acceptedDropTypes
-        self.action = action
-        self.onDropProviders = onDropProviders
-        self.trailingContent = trailingContent
-    }
+    @State private var pendingDrop = PendingPathDrop()
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: AppConfig.UI.mediumSpacing) {
-                Image(systemName: leadingSystemImage)
-                    .foregroundStyle(Color.accentColor)
-
-                if let text, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
-                    Text(text)
-                        .font(textFont)
-                        .foregroundStyle(.primary)
+        HStack(spacing: AppConfig.UI.mediumSpacing) {
+            Image(systemName: leadingSystemImage).foregroundStyle(Color.accentColor)
+            if let editablePath {
+                TextField(placeholder, text: pendingDrop.editableBinding(editablePath))
+                    .textFieldStyle(.plain)
+            } else {
+                Button(action: choose) {
+                    Text(text ?? placeholder)
+                        .foregroundStyle(text == nil ? Color.secondary : .primary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                } else {
-                    Text(placeholder)
-                        .font(textFont)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
-
-                Spacer(minLength: AppConfig.UI.mediumSpacing)
-                trailingContent()
+                .buttonStyle(.plain)
             }
-            .contentShape(Rectangle())
+            trailingContent()
+            Button("浏览", action: choose).buttonStyle(.glass)
         }
-        .buttonStyle(.plain)
         .projectInputFieldSurface(height: height)
-        .modify { view in
-            if let onDropProviders {
-                view.onDrop(of: acceptedDropTypes, isTargeted: nil, perform: onDropProviders)
-            } else {
-                view
+        .onDrop(of: [UTType.fileURL.identifier], isTargeted: nil) { providers in
+            guard let provider = providers.first else { return false }
+            let id = pendingDrop.begin()
+            onDropStarted()
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
+                let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+                Task { @MainActor in
+                    guard pendingDrop.accept(id) else { return }
+                    if let url, url.isFileURL { onFile(.success(url)) }
+                    else { onFile(.failure(error ?? CocoaError(.fileReadUnknown))) }
+                }
             }
+            return true
         }
     }
 
-    private var textFont: Font {
-        if usesMonospacedText {
-            return .system(.body, design: .monospaced)
-        }
-
-        return .system(size: AppConfig.UI.mediumFontSize)
+    private func choose() {
+        pendingDrop.cancel()
+        browse()
     }
 }
 
-extension InteractivePathField where TrailingContent == EmptyView {
-    init(
-        leadingSystemImage: String,
-        text: String?,
-        placeholder: String,
-        usesMonospacedText: Bool = true,
-        height: CGFloat = 44,
-        acceptedDropTypes: [String] = [UTType.fileURL.identifier],
-        action: @escaping () -> Void,
-        onDropProviders: (([NSItemProvider]) -> Bool)? = nil
-    ) {
-        self.init(
-            leadingSystemImage: leadingSystemImage,
-            text: text,
-            placeholder: placeholder,
-            usesMonospacedText: usesMonospacedText,
-            height: height,
-            acceptedDropTypes: acceptedDropTypes,
-            action: action,
-            onDropProviders: onDropProviders
-        ) {
-            EmptyView()
-        }
+final class PendingPathDrop {
+    private var current: UUID?
+
+    func editableBinding(_ path: Binding<String>) -> Binding<String> {
+        Binding(get: { path.wrappedValue }, set: { value in
+            self.cancel()
+            path.wrappedValue = value
+        })
+    }
+
+    func begin() -> UUID {
+        let id = UUID()
+        current = id
+        return id
+    }
+
+    func cancel() { current = nil }
+
+    func accept(_ id: UUID) -> Bool {
+        guard current == id else { return false }
+        current = nil
+        return true
     }
 }

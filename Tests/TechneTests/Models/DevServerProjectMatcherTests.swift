@@ -76,6 +76,41 @@ struct DevServerProjectMatcherTests {
         #expect(unmanaged.map(\.id) == [22724])
     }
 
+    @Test
+    func sharedPathMatchesOnlyTheShellRuntimeAndPrefersItsKnownPID() {
+        let path = "/Users/test/workspace"
+        var shell = Project(name: "Web", path: path, type: .devServer)
+        shell.runningProcessPID = 3002
+        let native = Project(name: "Mini", path: path, type: .miniApp, runtimeKind: .weChatNative)
+        let nested = Project(name: "Nested", path: path + "/app", type: .devServer)
+        let servers = [
+            makeServer(id: 3001, path: path, port: 3001),
+            makeServer(id: 3002, path: path, port: 3002),
+            makeServer(id: 3003, path: nested.path, port: 3003)
+        ]
+        let related = DevServerProjectMatcher.relatedServers(servers, projects: [shell, native, nested])
+        #expect(related[shell.id]?.id == 3002)
+        #expect(related[nested.id]?.id == 3003)
+        #expect(related[native.id] == nil)
+    }
+
+    @Test
+    func shellMiniAppDoesNotClaimSameDirectoryDevServer() {
+        let web = Project(name: "Web", path: "/repo", type: .devServer)
+        let mini = Project(name: "Taro", path: web.path, type: .miniApp, runtimeKind: .shell)
+        let server = makeServer(id: 11, path: web.path, port: 3000)
+        let related = DevServerProjectMatcher.relatedServers([server], projects: [web, mini])
+        #expect(related == [web.id: server])
+    }
+
+    @Test
+    func nestedNativeProjectPreventsParentFromClaimingItsListener() {
+        let web = Project(name: "Web", path: "/repo", type: .devServer)
+        let mini = Project(name: "Mini", path: "/repo/mini", type: .miniApp, runtimeKind: .weChatNative)
+        let server = makeServer(id: 12, path: "/repo/mini/src", port: 3000)
+        #expect(DevServerProjectMatcher.relatedServers([server], projects: [web, mini]).isEmpty)
+    }
+
     private func makeServer(id: Int32, path: String, port: Int) -> DevServer {
         DevServer(
             id: id,

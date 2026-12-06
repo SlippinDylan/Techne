@@ -20,29 +20,17 @@ struct ClickablePathLabel: View {
             HStack(spacing: AppConfig.UI.smallSpacing) {
                 Image(systemName: "folder.fill")
                     .font(.system(size: AppConfig.UI.smallFontSize))
-                Text(displayPath)
+                Text((path as NSString).abbreviatingWithTildeInPath)
                     .font(.system(size: AppConfig.UI.smallFontSize))
                     .lineLimit(1)
+                    .truncationMode(.middle)
             }
-            .foregroundStyle(isHovered ? Color.blue : Color.secondary)
+            .foregroundStyle(isHovered ? Color.accentColor : Color.secondary)
         }
         .buttonStyle(.plain)
+        .help(path)
         .onHover { hovering in
             isHovered = hovering
         }
-    }
-
-    private var displayPath: String {
-        guard !path.isEmpty else { return path }
-        let username = NSUserName()
-        guard !username.isEmpty else { return path }
-        let userHomePath = "/Users/\(username)"
-
-        if path == userHomePath {
-            return "~"
-        } else if path.hasPrefix(userHomePath + "/") {
-            return "~" + path.dropFirst(userHomePath.count)
-        }
-        return path
     }
 }

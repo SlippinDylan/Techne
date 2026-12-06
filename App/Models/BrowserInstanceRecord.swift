@@ -13,14 +13,6 @@ struct BrowserInstanceRecord: Equatable, Sendable {
     let launchTarget: BrowserLaunchTarget?
 
     nonisolated func makeChromeInstance() -> ChromeInstance {
-        ChromeInstance(
-            id: pid,
-            processName: browserName,
-            url: launchedURL,
-            debugPort: debugPort,
-            commandLine: browserAppPath,
-            startTime: startedAt,
-            launchTarget: launchTarget
-        )
+        ChromeInstance(record: self)
     }
 }

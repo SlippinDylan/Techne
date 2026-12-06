@@ -4,6 +4,70 @@ import Testing
 @testable import Techne
 
 struct BrowserInstanceStoreTests {
+    enum CloseScenario: CaseIterable {
+        case matching, ignoresTermination, reusedPID, differentApplication
+    }
+
+    @Test(arguments: CloseScenario.allCases) @MainActor
+    func browserNotificationUpdatesInstancesAndCloseReportsProcessOutcome(scenario: CloseScenario) async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot.directoryURL.appending(path: "browser profiles")
+        let store = BrowserInstanceStore(rootDirectoryURL: root)
+        let center = NotificationCenter()
+        let profile = try store.makeUniqueProfileDirectory(named: "fixture")
+        let process = Process()
+        let service = ChromeDetectionService(instanceStore: store, notifications: center, logService: LogService(initialLogs: [])) { pid in
+            pid == process.processIdentifier ? FixtureBrowserProcess(process: process) : nil
+        }
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        let trap = scenario == .ignoresTermination ? "trap '' TERM; " : ""
+        let argument = "--user-data-dir=\(profile.path)"
+        process.arguments = ["-c", trap + "touch ready; read -r line", "fixture",
+                             scenario == .reusedPID ? argument + "-other" : argument]
+        process.standardInput = Pipe()
+        process.currentDirectoryURL = root
+        try process.run()
+        let pid = process.processIdentifier
+        defer {
+            if process.isRunning { kill(pid, SIGKILL) }
+            process.waitUntilExit()
+        }
+        try store.save(.init(instanceName: profile.lastPathComponent, pid: pid, browserName: "Fixture",
+                             browserBundleID: scenario == .differentApplication ? "other.bundle" : "fixture.bundle", browserAppPath: "/bin/sh", launchedURL: "", debugPort: nil,
+                             profileDirectoryPath: profile.path, startedAt: Date(), launchTarget: nil))
+        center.post(name: .browserDidOpen, object: nil)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+        while service.instances.isEmpty || !FileManager.default.fileExists(atPath: root.appending(path: "ready").path) {
+            guard ContinuousClock.now < deadline else { Issue.record("The tracked process was not detected"); return }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let instance = try #require(service.instances.first)
+        try #require(instance.id == pid)
+        if scenario == .reusedPID || scenario == .differentApplication {
+            do {
+                try await service.killInstance(instance)
+                Issue.record("A stale record must report a failure")
+            } catch {
+                #expect(error.localizedDescription.contains(AppLocalizedFormat("error.browser.stale_instance", instance.displayName)))
+            }
+            #expect(process.isRunning)
+            #expect(try store.loadTrackedInstances().isEmpty)
+            #expect(FileManager.default.fileExists(atPath: profile.path))
+        } else if scenario == .ignoresTermination {
+            await #expect(throws: ProjectServiceError.self) { try await service.killInstance(instance) }
+            #expect(process.isRunning)
+        } else {
+            try await service.killInstance(instance)
+            process.waitUntilExit()
+        }
+        let refreshDeadline = ContinuousClock.now.advanced(by: .seconds(4))
+        while service.isLoading {
+            guard ContinuousClock.now < refreshDeadline else { Issue.record("Instance refresh did not finish"); return }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(service.instances.contains { $0.id == pid } == (scenario == .ignoresTermination))
+    }
+
     @Test
     func trackedInstanceRoundTripsThroughStore() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -184,5 +248,15 @@ struct BrowserInstanceStoreTests {
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("missing-config.pid").path) == false)
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("broken-config.pid").path) == false)
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("broken-config.config").path) == false)
+    }
+}
+
+private struct FixtureBrowserProcess: BrowserTerminationTarget {
+    let process: Process
+    let bundleIdentifier: String? = "fixture.bundle"
+    var isTerminated: Bool { !process.isRunning }
+    func terminate() -> Bool {
+        process.terminate()
+        return true
     }
 }
