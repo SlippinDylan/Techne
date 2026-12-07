@@ -300,13 +300,7 @@ private struct DiffChangeBlockRow: View {
     var body: some View {
         let blockHeight = max(max(leftHeight, rightHeight), 2)
         HStack(alignment: .top, spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(deletions) { line in
-                    DiffCodeCell(line: line, showOldNumber: true, showNewNumber: false)
-                }
-            }
-            .frame(width: leftWidth, alignment: .topLeading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { leftHeight = $0 }
+            sideColumn(lines: deletions, width: leftWidth, showOld: true, showNew: false) { leftHeight = $0 }
 
             DiffCurveRibbon(
                 leftHeight: leftHeight,
@@ -323,13 +317,35 @@ private struct DiffChangeBlockRow: View {
             )
             .onTapGesture(count: 2, perform: onResetSplit)
 
+            sideColumn(lines: additions, width: rightWidth, showOld: false, showNew: true) { rightHeight = $0 }
+        }
+    }
+
+    @ViewBuilder
+    private func sideColumn(
+        lines: [DiffLine],
+        width: CGFloat,
+        showOld: Bool,
+        showNew: Bool,
+        onHeight: @escaping (CGFloat) -> Void
+    ) -> some View {
+        if lines.isEmpty {
+            Rectangle()
+                .fill(ribbonColor.opacity(0.6))
+                .frame(width: width, height: 1.5, alignment: .topLeading)
+                .onChange(of: lines.isEmpty, initial: true) {
+                    if lines.isEmpty { onHeight(0) }
+                }
+        } else {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(additions) { line in
-                    DiffCodeCell(line: line, showOldNumber: false, showNewNumber: true)
+                ForEach(lines) { line in
+                    DiffCodeCell(line: line, showOldNumber: showOld, showNewNumber: showNew)
                 }
             }
-            .frame(width: rightWidth, alignment: .topLeading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rightHeight = $0 }
+            .frame(width: width, alignment: .topLeading)
+            .overlay(alignment: .top) { Rectangle().fill(ribbonColor.opacity(0.45)).frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().fill(ribbonColor.opacity(0.45)).frame(height: 1) }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
         }
     }
 }
