@@ -91,6 +91,12 @@ class ProjectOperationsManager {
                 throw ProjectServiceError.gitOperationFailed(operation: AppLocalized("operation.git.switch_branch"),
                                                             reason: AppLocalizedFormat("error.git.uncommitted_files", Int64(count)))
             }
+            if let occupiedPath = try await git.worktreeUsingBranch(branch, excluding: root) {
+                throw ProjectServiceError.gitOperationFailed(
+                    operation: AppLocalizedFormat("operation.git.switch_to_branch", branch),
+                    reason: AppLocalizedFormat("error.git.branch_checked_out_elsewhere", branch, occupiedPath)
+                )
+            }
             let cleanup = try await git.branchCleanup(at: path, repositoryRoot: root, branch: branch, command: cleanCommand)
             guard isCurrent() else { return .failure(.pathNotFound(path)) }
             let wasRunning = try await stopProcess().get()

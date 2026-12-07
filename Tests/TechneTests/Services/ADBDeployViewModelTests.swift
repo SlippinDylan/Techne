@@ -111,4 +111,28 @@ struct ADBDeployViewModelTests {
         await model.updateDeviceInfo()
         #expect(model.selectedSerial == "first")
     }
+
+    @Test
+    func findToolFallsBackToLoginShellEnvironmentWhenGUIEnvironmentLacksSDK() async throws {
+        let session = PreviewPersistenceSession()
+        let sdk = session.persistenceRoot.directoryURL.appending(path: "custom-sdk")
+        let platformTools = sdk.appending(path: "platform-tools")
+        let buildTools = sdk.appending(path: "build-tools/35.0.0")
+        try FileManager.default.createDirectory(at: platformTools, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: buildTools, withIntermediateDirectories: true)
+        let adb = platformTools.appending(path: "adb")
+        let aapt2 = buildTools.appending(path: "aapt2")
+        try "#!/bin/sh\nexit 0\n".write(to: adb, atomically: true, encoding: .utf8)
+        try "#!/bin/sh\nexit 0\n".write(to: aapt2, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: adb.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: aapt2.path)
+
+        let model = ADBDeployViewModel(
+            environment: [:],
+            log: LogService(initialLogs: []),
+            loginShellEnvironment: { ["ANDROID_HOME": sdk.path] }
+        )
+        #expect(await model.resolvedToolURL(named: "adb") == adb)
+        #expect(await model.resolvedToolURL(named: "aapt2") == aapt2)
+    }
 }

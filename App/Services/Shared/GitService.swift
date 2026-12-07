@@ -57,6 +57,55 @@ final class GitService: Sendable {
         return try repository.status().count
     }
 
+    nonisolated static func worktreePathCheckedOut(to branch: String, inPorcelain output: String, excluding root: String) -> String? {
+        let excludedRoot = ProjectPath.canonical(root)
+        var currentWorktree: String?
+        var currentBranch: String?
+
+        func matchIfOccupied() -> String? {
+            guard let currentWorktree, currentBranch == branch else { return nil }
+            return ProjectPath.canonical(currentWorktree) == excludedRoot ? nil : currentWorktree
+        }
+
+        for rawLine in output.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            let line = String(rawLine)
+            if line.isEmpty {
+                if let match = matchIfOccupied() { return match }
+                currentWorktree = nil
+                currentBranch = nil
+            } else if line.hasPrefix("worktree ") {
+                currentWorktree = String(line.dropFirst("worktree ".count))
+            } else if line.hasPrefix("branch refs/heads/") {
+                currentBranch = String(line.dropFirst("branch refs/heads/".count))
+            }
+        }
+        return matchIfOccupied()
+    }
+
+    nonisolated func worktreeUsingBranch(_ branch: String, excluding root: String) async throws -> String? {
+        let task = GitCommand.process(["worktree", "list", "--porcelain"], in: URL(fileURLWithPath: root))
+        let result = try await ProcessUtils.runAndCapture(task)
+        guard result.terminationStatus == 0 else { return nil }
+        return Self.worktreePathCheckedOut(to: branch, inPorcelain: String(decoding: result.standardOutput, as: UTF8.self), excluding: root)
+    }
+
+    private nonisolated func worktreeUsingBranchSync(_ branch: String, excluding root: String) -> String? {
+        let task = GitCommand.process(["worktree", "list", "--porcelain"], in: URL(fileURLWithPath: root))
+        let output = Pipe()
+        let error = Pipe()
+        task.standardOutput = output
+        task.standardError = error
+        do {
+            try task.run()
+            let data = (try? output.fileHandleForReading.readToEnd()) ?? Data()
+            task.waitUntilExit()
+            guard task.terminationStatus == 0 else { return nil }
+            return Self.worktreePathCheckedOut(to: branch, inPorcelain: String(decoding: data, as: UTF8.self), excluding: root)
+        } catch {
+            return nil
+        }
+    }
+
     /// 切换分支
     /// - Parameters:
     ///   - path: 项目路径
@@ -64,6 +113,12 @@ final class GitService: Sendable {
     /// - Returns: 操作结果
     nonisolated func switchBranch(at path: String, to branch: String, expectedCommit: OID) -> Result<Void, ProjectServiceError> {
         do {
+            if let occupiedPath = worktreeUsingBranchSync(branch, excluding: path) {
+                return .failure(.gitOperationFailed(
+                    operation: AppLocalizedFormat("operation.git.switch_to_branch", branch),
+                    reason: AppLocalizedFormat("error.git.branch_checked_out_elsewhere", branch, occupiedPath)
+                ))
+            }
             let repository = try Repository.open(at: URL(fileURLWithPath: path))
             let targetBranch = try repository.branch.get(named: branch, type: .local)
             guard targetBranch.target.id == expectedCommit else {

@@ -69,12 +69,19 @@ final class ADBDeployViewModel {
     var terminalOutput = ""
     private var pollingTask: Task<Void, Never>?
     private let environment: [String: String]
+    private let loginShellEnvironment: () async -> [String: String]
+    private var cachedShellEnvironment: [String: String]?
 
     private let log: LogService
 
-    init(environment: [String: String] = ProcessInfo.processInfo.environment, log: LogService = .shared) {
+    init(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        log: LogService = .shared,
+        loginShellEnvironment: (() async -> [String: String])? = nil
+    ) {
         self.log = log
         self.environment = environment
+        self.loginShellEnvironment = loginShellEnvironment ?? { await Self.resolveLoginShellEnvironment(baseEnvironment: environment) }
     }
 
     isolated deinit { pollingTask?.cancel() }
@@ -103,7 +110,7 @@ final class ADBDeployViewModel {
 
     func updateDeviceInfo() async {
         do {
-            let adb = try adbURL()
+            let adb = try await adbURL()
             let listing = try await run(adb, ["devices"])
             try Task.checkCancellation()
             var found: [ADBDevice] = []
@@ -194,7 +201,7 @@ final class ADBDeployViewModel {
         terminalOutput = AppLocalized("terminal.adb.deployment_started")
         log.info(AppLocalizedFormat("log.adb.deployment_started", apk.name))
         do {
-            let adb = try adbURL()
+            let adb = try await adbURL()
             let target = ["-s", serial]
             let package = try await detectPackageName(at: apk.url)
             terminalOutput += AppLocalizedFormat("terminal.adb.package_name_found", package)
@@ -257,7 +264,7 @@ final class ADBDeployViewModel {
     private func detectPackageName(at apk: URL) async throws -> String {
         var errors: [String] = []
         for name in ["aapt2", "aapt"] {
-            guard let tool = findTool(name) else { continue }
+            guard let tool = await findTool(name) else { continue }
             do {
                 let output = try await run(tool, ["dump", name == "aapt2" ? "packagename" : "badging", apk.path])
                 let raw: String
@@ -279,16 +286,47 @@ final class ADBDeployViewModel {
         name.wholeMatch(of: /[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+/) == nil ? nil : name
     }
 
-    private func adbURL() throws -> URL {
-        guard let url = findTool("adb") else { throw failure(AppLocalized("error.adb.not_found")) }
+    func resolvedToolURL(named name: String) async -> URL? {
+        await findTool(name)
+    }
+
+    private func adbURL() async throws -> URL {
+        guard let url = await findTool("adb") else { throw failure(AppLocalized("error.adb.not_found")) }
         return url
     }
 
-    private func findTool(_ name: String) -> URL? {
+    private func findTool(_ name: String) async -> URL? {
+        if let url = Self.findTool(name, in: environment) {
+            return url
+        }
+        let shellEnv = await resolveShellEnvironmentIfNeeded()
+        return Self.findTool(name, in: effectiveEnvironment(merging: shellEnv))
+    }
+
+    private func resolveShellEnvironmentIfNeeded() async -> [String: String] {
+        if let cachedShellEnvironment { return cachedShellEnvironment }
+        let resolved = await loginShellEnvironment()
+        guard !Task.isCancelled else { return [:] }
+        cachedShellEnvironment = resolved
+        return resolved
+    }
+
+    private func effectiveEnvironment(merging shellEnv: [String: String]) -> [String: String] {
+        guard !shellEnv.isEmpty else { return environment }
+        var merged = shellEnv
+        for (key, value) in environment where !value.isEmpty {
+            merged[key] = value
+        }
+        return merged
+    }
+
+    private static func findTool(_ name: String, in env: [String: String]) -> URL? {
         let fm = FileManager.default
-        let sdkRoots = [environment["ANDROID_HOME"], environment["ANDROID_SDK_ROOT"],
-                        fm.homeDirectoryForCurrentUser.appending(path: "Library/Android/sdk").path].compactMap { $0 }
-        var directories = (environment["PATH"] ?? "").components(separatedBy: ":").filter { $0.hasPrefix("/") }
+        let sdkRoots = [env["ANDROID_HOME"], env["ANDROID_SDK_ROOT"],
+                        fm.homeDirectoryForCurrentUser.appending(path: "Library/Android/sdk").path]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+        var directories = (env["PATH"] ?? "").components(separatedBy: ":").filter { $0.hasPrefix("/") }
         directories += ["/opt/homebrew/bin", "/usr/local/bin"]
         for root in sdkRoots {
             let sdk = URL(fileURLWithPath: root)
@@ -306,11 +344,36 @@ final class ADBDeployViewModel {
             .first { fm.isExecutableFile(atPath: $0.path) }
     }
 
+    private static func resolveLoginShellEnvironment(baseEnvironment: [String: String]) async -> [String: String] {
+        let marker = "__TECHNE_ADB_ENV__"
+        let script = "printf '\(marker)\\0%s\\0%s\\0%s' \"${ANDROID_HOME:-}\" \"${ANDROID_SDK_ROOT:-}\" \"${PATH:-}\""
+        let process = Process()
+        process.executableURL = ShellExecutionEnvironment.shellURL(environment: baseEnvironment)
+        process.arguments = ShellExecutionEnvironment.arguments(for: script)
+        process.environment = baseEnvironment
+        process.standardInput = FileHandle.nullDevice
+        guard let result = try? await ProcessUtils.runAndCapture(process), result.terminationStatus == 0 else {
+            return [:]
+        }
+        let markerData = Data((marker + "\0").utf8)
+        guard let range = result.standardOutput.range(of: markerData, options: .backwards) else {
+            return [:]
+        }
+        let fields = result.standardOutput[range.upperBound...].split(separator: 0, maxSplits: 2, omittingEmptySubsequences: false)
+            .map { String(decoding: $0, as: UTF8.self) }
+        guard fields.count == 3 else { return [:] }
+        var env: [String: String] = [:]
+        if !fields[0].isEmpty { env["ANDROID_HOME"] = fields[0] }
+        if !fields[1].isEmpty { env["ANDROID_SDK_ROOT"] = fields[1] }
+        if !fields[2].isEmpty { env["PATH"] = fields[2] }
+        return env
+    }
+
     private func run(_ executable: URL, _ arguments: [String]) async throws -> String {
         let task = Process()
         task.executableURL = executable
         task.arguments = arguments
-        task.environment = environment
+        task.environment = effectiveEnvironment(merging: cachedShellEnvironment ?? [:])
         let result = try await ProcessUtils.runAndCapture(task)
         let output = String(decoding: result.standardOutput, as: UTF8.self)
         guard result.terminationStatus == 0 else {

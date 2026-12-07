@@ -3,10 +3,17 @@ import Combine
 import SwiftUI
 
 struct ConsoleTextViewport: NSViewRepresentable {
+    struct AttributedLine {
+        let id: UUID
+        let content: NSAttributedString
+        var utf16Length: Int { content.length }
+    }
+
     private static let autoFollowTolerance: CGFloat = 24
 
     let text: String
     var attributedContent: NSAttributedString? = nil
+    var attributedLines: [AttributedLine]? = nil
     let isPlaceholder: Bool
     let padding: CGFloat
     var position: ProjectTerminalBufferStore.Position? = nil
@@ -58,8 +65,16 @@ struct ConsoleTextViewport: NSViewRepresentable {
         let width = scrollView.contentSize.width
         let firstLayout = coordinator.cache.lastWidth == nil
         let geometryChanged = width != coordinator.cache.lastWidth || padding != coordinator.cache.lastPadding
-        let change = coordinator.cache.update(text: text, placeholder: isPlaceholder, padding: padding, width: width,
-                                              position: position, hasCustomAttributes: attributedContent != nil)
+        let change = coordinator.cache.update(
+            text: text,
+            placeholder: isPlaceholder,
+            padding: padding,
+            width: width,
+            position: position,
+            hasCustomAttributes: attributedContent != nil || attributedLines != nil,
+            lineIDs: attributedLines?.map(\.id),
+            lineUTF16Lengths: attributedLines?.map(\.utf16Length)
+        )
         let previousHeight = coordinator.lastHeight
         coordinator.lastHeight = scrollView.contentSize.height
         let enabledFollow = autoScroll == true && coordinator.lastAutoScroll != true
@@ -69,11 +84,39 @@ struct ConsoleTextViewport: NSViewRepresentable {
         let previous = viewportState(for: scrollView, height: previousHeight)
         var appendedRange: NSRange?
         switch change {
-        case .replace: storage.setAttributedString(attributedContent ?? attributed(text))
+        case .replace:
+            if let attributedLines {
+                storage.setAttributedString(Self.joinedLines(attributedLines))
+            } else {
+                storage.setAttributedString(attributedContent ?? attributed(text))
+            }
         case .append(let suffix):
             let start = storage.length
             storage.append(attributed(suffix))
             if !geometryChanged { appendedRange = NSRange(location: start, length: storage.length - start) }
+        case .prepend(let addedCount, let removedTailUTF16):
+            if let attributedLines {
+                let prefix = Self.joinedLines(attributedLines.prefix(addedCount))
+                if storage.length > removedTailUTF16 {
+                    prefix.append(NSAttributedString(string: "\n"))
+                }
+                storage.beginEditing()
+                if removedTailUTF16 > 0, removedTailUTF16 <= storage.length {
+                    storage.deleteCharacters(in: NSRange(location: storage.length - removedTailUTF16, length: removedTailUTF16))
+                }
+                storage.insert(prefix, at: 0)
+                storage.endEditing()
+                let totalLength = storage.length
+                textView.selectedRanges = textView.selectedRanges.compactMap { value in
+                    let range = value.rangeValue
+                    let start = min(range.location + prefix.length, totalLength)
+                    let end = min(NSMaxRange(range) + prefix.length, totalLength)
+                    return end >= start ? NSValue(range: NSRange(location: start, length: end - start)) : nil
+                }
+                if !geometryChanged { appendedRange = NSRange(location: 0, length: prefix.length) }
+            } else {
+                storage.setAttributedString(attributedContent ?? attributed(text))
+            }
         case .roll(let removed, let suffix):
             let selections = textView.selectedRanges.map { NSValue(range: Self.selection($0.rangeValue, afterTrimming: removed)) }
             storage.beginEditing()
@@ -98,6 +141,15 @@ struct ConsoleTextViewport: NSViewRepresentable {
         } else {
             restoreViewport(to: previous.originY, in: scrollView, viewportState: updated)
         }
+    }
+
+    private static func joinedLines<C: Collection>(_ lines: C) -> NSMutableAttributedString where C.Element == AttributedLine {
+        let joined = NSMutableAttributedString()
+        for (index, line) in lines.enumerated() {
+            if index > 0 { joined.append(NSAttributedString(string: "\n")) }
+            joined.append(line.content)
+        }
+        return joined
     }
 
     static func selection(_ range: NSRange, afterTrimming count: Int) -> NSRange {
@@ -237,9 +289,13 @@ struct ConsoleTextViewport: NSViewRepresentable {
     }
 
     struct RenderCache {
-        enum Change: Equatable { case unchanged, replace, append(String), roll(removedUTF16: Int, suffix: String), layout }
+        enum Change: Equatable {
+            case unchanged, replace, append(String), prepend(addedCount: Int, removedTailUTF16: Int), roll(removedUTF16: Int, suffix: String), layout
+        }
         private var lastPosition: ProjectTerminalBufferStore.Position?
         private var lastRenderedText: String?
+        private var lastLineIDs: [UUID]?
+        private var lastLineUTF16Lengths: [Int]?
         private var lastIsPlaceholder: Bool?
         private var lastHasCustomAttributes: Bool?
         private(set) var lastPadding: CGFloat?
@@ -247,18 +303,43 @@ struct ConsoleTextViewport: NSViewRepresentable {
 
         mutating func update(text: String, placeholder: Bool, padding: CGFloat, width: CGFloat,
                              position: ProjectTerminalBufferStore.Position? = nil,
-                             hasCustomAttributes: Bool = false) -> Change {
+                             hasCustomAttributes: Bool = false,
+                             lineIDs: [UUID]? = nil,
+                             lineUTF16Lengths: [Int]? = nil) -> Change {
             guard width > 1 else { return .unchanged }
             defer {
                 lastPosition = position
                 lastRenderedText = text
+                lastLineIDs = lineIDs
+                lastLineUTF16Lengths = lineUTF16Lengths
                 lastIsPlaceholder = placeholder
                 lastHasCustomAttributes = hasCustomAttributes
                 lastPadding = padding
                 lastWidth = width
             }
-            guard lastIsPlaceholder == placeholder, lastHasCustomAttributes == hasCustomAttributes,
-                  let previous = lastRenderedText else { return .replace }
+            guard lastIsPlaceholder == placeholder, lastHasCustomAttributes == hasCustomAttributes else {
+                return .replace
+            }
+            if let lineIDs, let lineUTF16Lengths, let previousIDs = lastLineIDs, let previousLengths = lastLineUTF16Lengths {
+                if lineIDs == previousIDs {
+                    return width == lastWidth && padding == lastPadding ? .unchanged : .layout
+                }
+                if !previousIDs.isEmpty, let firstPreviousID = previousIDs.first,
+                   let addedCount = lineIDs.firstIndex(of: firstPreviousID),
+                   addedCount > 0, addedCount < lineIDs.count {
+                    let remainingCount = lineIDs.count - addedCount
+                    if remainingCount <= previousIDs.count,
+                       lineIDs.dropFirst(addedCount).elementsEqual(previousIDs.prefix(remainingCount)) {
+                        let trimmedCount = previousIDs.count - remainingCount
+                        let removedUTF16 = trimmedCount == 0
+                            ? 0
+                            : trimmedCount + previousLengths.suffix(trimmedCount).reduce(0, +)
+                        return .prepend(addedCount: addedCount, removedTailUTF16: removedUTF16)
+                    }
+                }
+                return .replace
+            }
+            guard let previous = lastRenderedText else { return .replace }
             if let position {
                 guard let lastPosition, lastPosition.generation == position.generation else { return .replace }
                 let trimmed = position.trimmedUTF16 - lastPosition.trimmedUTF16

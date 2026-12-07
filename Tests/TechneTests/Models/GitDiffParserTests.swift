@@ -101,4 +101,30 @@ nonisolated final class GitDiffParserTests: XCTestCase {
         XCTAssertEqual(counts["image"]?.binary, true)
         XCTAssertThrowsError(try GitDiffIndex.changes(Data("R  missing-source\0".utf8)))
     }
+
+    @MainActor
+    func testVisualSegmentChunksLargeChangeBlocksAboveLimit() {
+        let count = DiffVisualSegment.maxChangeBlockLines + 25
+        let rows = (0..<count).map { index in
+            DiffSideBySideRow(
+                id: index,
+                left: nil,
+                right: DiffLine(id: index, kind: .addition, oldLineNumber: nil, newLineNumber: index + 1, text: "line \(index)")
+            )
+        }
+        let segments = DiffVisualSegment.segments(for: rows)
+        XCTAssertEqual(segments.count, 2)
+        XCTAssertEqual(Set(segments.map(\.id)).count, 2)
+        if case let .change(_, _, deletions, additions) = segments[0] {
+            XCTAssertTrue(deletions.isEmpty)
+            XCTAssertEqual(additions.count, DiffVisualSegment.maxChangeBlockLines)
+        } else {
+            XCTFail("Expected first chunk to be a change segment")
+        }
+        if case let .change(_, _, _, additions) = segments[1] {
+            XCTAssertEqual(additions.count, 25)
+        } else {
+            XCTFail("Expected second chunk to be a change segment")
+        }
+    }
 }

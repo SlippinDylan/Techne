@@ -153,4 +153,28 @@ struct ConsolePerformanceTests {
         let final = await batcher.flush()
         #expect(emitted.withLock { $0.joined() } + final == String(repeating: "x", count: sent))
     }
+
+    @Test
+    func renderCacheSupportsNewestFirstPrependAndTailTrim() {
+        var cache = ConsoleTextViewport.RenderCache()
+        let a = UUID(), b = UUID(), c = UUID(), d = UUID()
+        func update(_ ids: [(UUID, Int)], width: CGFloat = 500) -> ConsoleTextViewport.RenderCache.Change {
+            cache.update(
+                text: "",
+                placeholder: false,
+                padding: 18,
+                width: width,
+                hasCustomAttributes: true,
+                lineIDs: ids.map(\.0),
+                lineUTF16Lengths: ids.map(\.1)
+            )
+        }
+
+        #expect(update([(c, 4), (b, 6), (a, 5)]) == .replace)
+        #expect(update([(c, 4), (b, 6), (a, 5)]) == .unchanged)
+        // New entry prepended at top and oldest evicted at bottom: removes "\nAAAAA" (1 + 5 = 6 UTF-16).
+        #expect(update([(d, 3), (c, 4), (b, 6)]) == .prepend(addedCount: 1, removedTailUTF16: 6))
+        // Different subset (e.g. filter cleared) falls back cleanly to full replace.
+        #expect(update([(d, 3), (c, 4), (b, 6), (a, 5)]) == .replace)
+    }
 }

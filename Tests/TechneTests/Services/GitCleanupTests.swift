@@ -280,4 +280,59 @@ struct GitCleanupTests {
         let plan = try await GitService.shared.branchCleanup(at: directory.path, branch: "target", command: "npm run clean")
         #expect(plan.before == nil && plan.after == nil)
     }
+
+    @Test
+    func discardChangesDoesNotRecurseIntoSubmodulesWhenSubmoduleRecurseIsEnabled() async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot.directoryURL
+        let repo = try await cloneFixture(in: root)
+        let subOrigin = try await cloneFixture(in: root.appending(path: "sub-origin"))
+        try FileManager.default.createDirectory(at: root.appending(path: "sub-origin"), withIntermediateDirectories: true)
+        _ = subOrigin
+        try await runGit(["-C", repo.path, "config", "user.email", "test@example.com"])
+        try await runGit(["-C", repo.path, "config", "user.name", "Techne Test"])
+        try await runGit(["-C", repo.path, "-c", "protocol.file.allow=always", "submodule", "add", subOrigin.path, "deps/sub"])
+        try await runGit(["-C", repo.path, "commit", "-m", "add submodule"])
+        try await runGit(["-C", repo.path, "config", "submodule.recurse", "true"])
+
+        let parentFile = repo.appending(path: "package.json")
+        let originalParent = try Data(contentsOf: parentFile)
+        try Data("dirty-parent\n".utf8).write(to: parentFile)
+        let subFile = repo.appending(path: "deps/sub/package.json")
+        try Data("dirty-submodule\n".utf8).write(to: subFile)
+
+        try await GitService.shared.discardChanges(at: repo.path).get()
+        #expect(try Data(contentsOf: parentFile) == originalParent)
+        #expect(try String(contentsOf: subFile, encoding: .utf8) == "dirty-submodule\n")
+    }
+
+    @Test @MainActor
+    func switchBranchRejectsBranchCheckedOutInAnotherWorktreeWithoutAlteringFiles() async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot
+        let repo = try await cloneFixture(in: root.directoryURL)
+        let linked = root.directoryURL.appending(path: "linked-target")
+        try await runGit(["-C", repo.path, "worktree", "add", linked.path, "target"])
+
+        let service = ProjectService(
+            commandConfigService: .init(persistenceService: .init(filename: "configs.json", root: root)),
+            processService: ProcessService(runtime: .init(
+                processSnapshots: { [] }, processSnapshotForPID: { _ in nil },
+                processIDsInGroup: { _ in [] }, processGroupID: { _ in -1 },
+                sendSignalToProcessGroup: { _, _ in }, sendSignalToProcess: { _, _ in },
+                isProcessRunning: { _ in false }, sleep: { _ in }
+            )),
+            persistenceService: .init(filename: "projects.json", root: root),
+            startupBehavior: .empty
+        )
+        let project = Project(name: "fixture", path: repo.path, type: .devServer)
+        service.projects = [project]
+
+        let result = await service.switchBranch(at: repo.path, to: "target", autoStart: false)
+        guard case .failure = result else {
+            Issue.record("Expected branch switch to reject a branch checked out in another worktree")
+            return
+        }
+        #expect(GitService.shared.getCurrentBranch(at: repo.path) == "source")
+    }
 }

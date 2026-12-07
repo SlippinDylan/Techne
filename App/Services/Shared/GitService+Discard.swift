@@ -40,7 +40,7 @@ extension GitService {
         do {
             let changes = try await discardableChanges(at: path)
             if changes.tracked {
-                _ = try await worktreeCommand(["restore", "--worktree", "--ignore-unmerged", "--", "."], at: path,
+                _ = try await worktreeCommand(["restore", "--worktree", "--ignore-unmerged", "--no-recurse-submodules", "--", "."], at: path,
                                               operation: AppLocalized("operation.git.restore_changes"))
             }
             if changes.untracked {

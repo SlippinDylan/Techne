@@ -354,4 +354,37 @@ nonisolated final class GitDiffServiceTests: XCTestCase {
         XCTAssertEqual(detail.content, .submodule(pointerChanged: true, dirty: true))
         XCTAssertNil(detail.review)
     }
+
+    func testStagedDeletionOfIgnoredOnDiskFileIsNotDiscardable() async throws {
+        let root = try await clone()
+        let fileURL = root.appending(path: "package.json")
+        try Data("package.json\n".utf8).write(to: root.appending(path: ".gitignore"))
+        _ = try await command(["rm", "--cached", "--", "package.json"], at: root)
+        try Data("{\"local\":\"secret\"}\n".utf8).write(to: fileURL)
+
+        let result = try await snapshot(root)
+        let entry = try XCTUnwrap(result.files.first { $0.path == "package.json" })
+        XCTAssertEqual(entry.status, .deleted)
+        XCTAssertNil(entry.discard)
+        XCTAssertEqual(try String(contentsOf: fileURL, encoding: .utf8), "{\"local\":\"secret\"}\n")
+    }
+
+    func testSnapshotDefersUntrackedLineCountingAboveLimitWhilePreservingOnDemandRead() async throws {
+        let root = try await clone()
+        let fileCount = GitDiffService.untrackedEagerCountLimit + 4
+        for index in 0..<fileCount {
+            let file = root.appending(path: "extra-\(index).txt")
+            try Data("line1\nline2\n".utf8).write(to: file)
+        }
+
+        let result = try await snapshot(root)
+        XCTAssertEqual(result.files.count, fileCount)
+        let sample = try XCTUnwrap(result.files.first { $0.path == "extra-0.txt" })
+        XCTAssertFalse(sample.countsAvailable)
+        XCTAssertNotNil(sample.discard)
+
+        let loaded = try await git.file(sample, in: result)
+        guard case let .text(hunks) = loaded.content else { return XCTFail("Expected on-demand untracked text content") }
+        XCTAssertEqual(hunks.first?.lines.map(\.text), ["line1", "line2"])
+    }
 }

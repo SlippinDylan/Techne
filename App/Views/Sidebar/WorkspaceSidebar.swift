@@ -82,7 +82,9 @@ struct WorkspaceSidebar: View {
             Menu {
                 Button("添加项目", systemImage: "plus", action: add)
                 Button("新建浏览器实例", systemImage: "globe") { showingBrowsers = true }
-                Button("刷新状态", systemImage: "arrow.clockwise", action: refresh).disabled(loading)
+                Button("刷新状态", systemImage: "arrow.clockwise", action: refresh)
+                    .disabled(loading)
+                    .keyboardShortcut("r")
             } label: {
                 Label("项目操作", systemImage: "line.3.horizontal.decrease")
             }

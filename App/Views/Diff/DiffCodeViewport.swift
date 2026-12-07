@@ -133,13 +133,21 @@ struct DiffUnifiedTable: View {
     }
 }
 
-private enum DiffVisualSegment: Identifiable {
-    case context(id: Int, line: DiffLine)
-    case change(id: Int, deletions: [DiffLine], additions: [DiffLine])
+enum DiffVisualSegment: Identifiable {
+    static let maxChangeBlockLines = 80
 
-    var id: Int {
+    struct SegmentID: Hashable {
+        let base: Int
+        let chunk: Int
+    }
+
+    case context(id: Int, line: DiffLine)
+    case change(id: Int, chunk: Int, deletions: [DiffLine], additions: [DiffLine])
+
+    var id: SegmentID {
         switch self {
-        case .context(let id, _), .change(let id, _, _): id
+        case .context(let id, _): SegmentID(base: id, chunk: 0)
+        case .change(let id, let chunk, _, _): SegmentID(base: id, chunk: chunk)
         }
     }
 
@@ -162,7 +170,18 @@ private enum DiffVisualSegment: Identifiable {
                 index += 1
             }
             if !deletions.isEmpty || !additions.isEmpty {
-                result.append(.change(id: blockID, deletions: deletions, additions: additions))
+                let total = max(deletions.count, additions.count)
+                if total <= maxChangeBlockLines {
+                    result.append(.change(id: blockID, chunk: 0, deletions: deletions, additions: additions))
+                } else {
+                    for (chunkIndex, offset) in stride(from: 0, to: total, by: maxChangeBlockLines).enumerated() {
+                        let delEnd = min(offset + maxChangeBlockLines, deletions.count)
+                        let addEnd = min(offset + maxChangeBlockLines, additions.count)
+                        let delSlice = offset < deletions.count ? Array(deletions[offset..<delEnd]) : []
+                        let addSlice = offset < additions.count ? Array(additions[offset..<addEnd]) : []
+                        result.append(.change(id: blockID, chunk: chunkIndex, deletions: delSlice, additions: addSlice))
+                    }
+                }
             }
         }
         return result
@@ -196,7 +215,7 @@ struct DiffSideBySideTable: View {
                     switch segment {
                     case .context(_, let line):
                         contextRow(line: line, leftWidth: sizes.left, rightWidth: sizes.right)
-                    case let .change(_, deletions, additions):
+                    case let .change(_, _, deletions, additions):
                         DiffChangeBlockRow(
                             deletions: deletions,
                             additions: additions,
@@ -240,7 +259,7 @@ struct DiffSideBySideTable: View {
             .contentShape(Rectangle())
             .pointerStyle(.columnResize)
             .gesture(
-                DragGesture(minimumDistance: 2)
+                DragGesture(minimumDistance: 2, coordinateSpace: .global)
                     .onChanged { value in
                         let origin = dragStartRatio ?? splitRatio
                         if dragStartRatio == nil { dragStartRatio = origin }
@@ -298,7 +317,7 @@ private struct DiffChangeBlockRow: View {
             .contentShape(Rectangle())
             .pointerStyle(.columnResize)
             .gesture(
-                DragGesture(minimumDistance: 2)
+                DragGesture(minimumDistance: 2, coordinateSpace: .global)
                     .onChanged { onDragChanged($0.translation.width) }
                     .onEnded { _ in onDragEnded() }
             )

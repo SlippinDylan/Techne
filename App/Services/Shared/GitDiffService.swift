@@ -1,6 +1,8 @@
+import Darwin
 import Foundation
 
 nonisolated struct GitDiffService: Sendable {
+    static let untrackedEagerCountLimit = 32
     private let trash: @Sendable (URL) throws -> Void
 
     init(trash: @escaping @Sendable (URL) throws -> Void = { url in
@@ -37,20 +39,30 @@ nonisolated struct GitDiffService: Sendable {
                 files[i].binary = files[i].binary || stats.binary
             }
         }
+        let untrackedCount = files.reduce(into: 0) { total, file in
+            if file.readOnlyContent == nil, file.status == .untracked || file.recreatedAfterDeletion {
+                total += 1
+            }
+        }
+        let countUntracked = untrackedCount <= Self.untrackedEagerCountLimit
         for i in files.indices {
             try Task.checkCancellation()
             let file = files[i]
             guard file.readOnlyContent == nil else { continue }
             files[i].discard = discardAction(file, paths: paths, parents: parents, root: root, project: project, head: head)
             if file.status == .untracked || file.recreatedAfterDeletion {
-                do {
-                    let untracked = try GitDiffPaths.readUntracked(file.path, root: root)
-                    files[i].addedCount += untracked.addedCount
-                    if case .binary = untracked { files[i].binary = true }
-                    if case .oversized = untracked { files[i].countsAvailable = false }
-                } catch {
-                    // The row stays navigable so the content pane can report its read error.
-                    files[i].discard = nil
+                if countUntracked {
+                    do {
+                        let untracked = try GitDiffPaths.readUntracked(file.path, root: root)
+                        files[i].addedCount += untracked.addedCount
+                        if case .binary = untracked { files[i].binary = true }
+                        if case .oversized = untracked { files[i].countsAvailable = false }
+                    } catch {
+                        // The row stays navigable so the content pane can report its read error.
+                        files[i].discard = nil
+                        files[i].countsAvailable = false
+                    }
+                } else {
                     files[i].countsAvailable = false
                 }
             }
@@ -199,6 +211,12 @@ nonisolated struct GitDiffService: Sendable {
         for target in targets {
             guard !parents.contains(target), let url = try? GitDiffPaths.url(target, inside: root),
                   GitDiffPaths.contains(url, in: URL(fileURLWithPath: project)) else { return nil }
+            var statInfo = stat()
+            let existsOnDisk = lstat(url.path, &statInfo) == 0
+            // Never restore a staged deletion or rename source over an on-disk ignored file missing from the diff.
+            if (file.status == .deleted || (file.status == .renamed && target == file.oldPath)) && existsOnDisk {
+                return nil
+            }
             if file.status == .untracked, (try? GitEntryIdentity.read(at: url))?.isRegular != true { return nil }
             var directory: ObjCBool = false
             if FileManager.default.fileExists(atPath: url.path, isDirectory: &directory), directory.boolValue { return nil }

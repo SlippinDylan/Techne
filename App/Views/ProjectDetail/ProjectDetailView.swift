@@ -12,7 +12,6 @@ struct ProjectDetailView: View {
     @Environment(ChromeDetectionService.self) private var chrome
     @AppStorage("workspace.detailTab") private var tab = ProjectDetailTab.overview
     @State private var confirmRemoval = false
-    @State private var confirmDiscard = false
     @State private var pathExists = true
     @State private var manualRecheck = 0
     @State private var repository: ProjectRepositoryInfo?
@@ -87,14 +86,10 @@ struct ProjectDetailView: View {
             await readMetadata()
         }
         .task(id: MetadataRequest(path: project.path, revision: project.gitStatusRevision, recheck: manualRecheck)) {
-            hasDiscardableChanges = false
-            guard pathExists, project.uncommittedFileCount > 0 else { return }
-            do {
-                let changes = try await GitService.shared.discardableChanges(at: project.path)
-                if !Task.isCancelled { hasDiscardableChanges = !changes.isEmpty }
-            } catch {
-                if !Task.isCancelled { onError(error.localizedDescription) }
-            }
+            await refreshDiscardableStatus()
+        }
+        .task(id: pathExists) {
+            await refreshDiscardableStatus()
         }
         .confirmationDialog("确定要移除项目吗？", isPresented: $confirmRemoval, titleVisibility: .visible) {
             Button("移除", role: .destructive) {
@@ -104,17 +99,20 @@ struct ProjectDetailView: View {
         } message: {
             Text(AppLocalizedFormat("项目 '%@' 将从列表中移除，但不会删除磁盘上的文件。", project.name))
         }
-        .alert("detail.discard_project_changes", isPresented: $confirmDiscard) {
-            Button("取消", role: .cancel) {}
-            Button("detail.discard_project_changes", role: .destructive) {
-                perform {
-                    let result = await service.discardChanges(at: project.path)
-                    service.refreshProjectStatusAsync(at: project.path)
-                    return result
-                }
+    }
+
+    private func refreshDiscardableStatus() async {
+        hasDiscardableChanges = false
+        guard pathExists, FileManager.default.fileExists(atPath: project.path), project.uncommittedFileCount > 0 else {
+            return
+        }
+        do {
+            let changes = try await GitService.shared.discardableChanges(at: project.path)
+            if !Task.isCancelled { hasDiscardableChanges = !changes.isEmpty }
+        } catch {
+            if !Task.isCancelled, FileManager.default.fileExists(atPath: project.path) {
+                onError(error.localizedDescription)
             }
-        } message: {
-            Text("detail.discard_confirmation")
         }
     }
 

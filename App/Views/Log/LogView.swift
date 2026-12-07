@@ -16,6 +16,7 @@ struct LogView: View {
     @State private var clearError: ProjectServiceError?
     @State private var confirmsClear = false
     @State private var searchText = ""
+    @State private var lineCache = LogAttributedLineCache()
 
     private static let terminalBackground = Color(red: 0.09, green: 0.10, blue: 0.12)
 
@@ -109,10 +110,10 @@ struct LogView: View {
             if filteredLogs.isEmpty {
                 emptyLogViewport
             } else {
-                let attributed = Self.attributedText(for: filteredLogs)
+                let lines = lineCache.lines(for: filteredLogs)
                 ConsoleTextViewport(
-                    text: attributed.string,
-                    attributedContent: attributed,
+                    text: "",
+                    attributedLines: lines,
                     isPlaceholder: false,
                     padding: 18,
                     autoScroll: false,
@@ -183,7 +184,7 @@ struct LogView: View {
         return result
     }
 
-    private static func terminalColor(for level: LogLevel) -> NSColor {
+    fileprivate static func terminalColor(for level: LogLevel) -> NSColor {
         switch level {
         case .info: NSColor(calibratedRed: 0.92, green: 0.94, blue: 0.96, alpha: 1)
         case .success: NSColor(calibratedRed: 0.34, green: 0.84, blue: 0.52, alpha: 1)
@@ -196,6 +197,38 @@ struct LogView: View {
         let text = filteredLogs.map(\.formattedLine).joined(separator: "\n")
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+@MainActor
+private final class LogAttributedLineCache {
+    private var entries: [UUID: ConsoleTextViewport.AttributedLine] = [:]
+    private let font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
+    private let paragraph: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = 3
+        return style
+    }()
+
+    func lines(for logs: [LogEntry]) -> [ConsoleTextViewport.AttributedLine] {
+        if entries.count > 1000 {
+            let activeIDs = Set(logs.map(\.id))
+            entries = entries.filter { activeIDs.contains($0.key) }
+        }
+        return logs.map { entry in
+            if let cached = entries[entry.id] { return cached }
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: LogView.terminalColor(for: entry.level),
+                .paragraphStyle: paragraph
+            ]
+            let line = ConsoleTextViewport.AttributedLine(
+                id: entry.id,
+                content: NSAttributedString(string: entry.formattedLine, attributes: attributes)
+            )
+            entries[entry.id] = line
+            return line
+        }
     }
 }
 
