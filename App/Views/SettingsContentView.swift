@@ -31,7 +31,6 @@ struct SettingsContentView: View {
 
     var body: some View {
         selectedPaneContent
-            .toolbar(removing: .title)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     paneSelector

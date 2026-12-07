@@ -5,15 +5,19 @@ struct StartupModePicker: View {
     let selectedModeID: String?
     let isDisabled: Bool
     let onSelect: (String) -> Void
+
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), alignment: .leading)], alignment: .leading) {
+        Picker("当前启动模式", selection: Binding(get: { selectedModeID }, set: { id in
+            if let id, id != selectedModeID { onSelect(id) }
+        })) {
             ForEach(modes) { mode in
-                let selected = mode.id == selectedModeID
-                InlineCapsuleChip(title: mode.displayName, indicator: selected ? "checkmark" : nil, isSelected: selected) {
-                    if !selected { onSelect(mode.id) }
-                }
+                Text(mode.displayTitle).tag(Optional(mode.id))
             }
         }
-        .disabled(isDisabled)
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .fixedSize()
+        .disabled(isDisabled || modes.count < 2)
+        .help("当前启动模式")
     }
 }

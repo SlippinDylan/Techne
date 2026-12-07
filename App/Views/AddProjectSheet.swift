@@ -13,8 +13,13 @@ struct AddProjectSheet: View {
         static let sheetWidth: CGFloat = 700
     }
 
-    let projectType: ProjectType
-    let onAdd: (String) -> Result<Project, ProjectServiceError>
+    private struct AnalysisRequest: Equatable {
+        let path: String
+        let type: ProjectType
+    }
+
+    @State private var projectType: ProjectType
+    let onAdd: (String, ProjectType) -> Result<Project, ProjectServiceError>
 
     @Environment(\.dismiss) private var dismiss
 
@@ -24,17 +29,26 @@ struct AddProjectSheet: View {
 
     @State private var projectAnalysis: Result<ProjectCommandSnapshot, ProjectAnalysisError>?
 
+    init(projectType: ProjectType, onAdd: @escaping (String, ProjectType) -> Result<Project, ProjectServiceError>) {
+        _projectType = State(initialValue: projectType)
+        self.onAdd = onAdd
+    }
+
     var body: some View {
         AppSheetContainer(
             title: AppLocalized(projectType == .devServer ? "添加开发项目" : "添加小程序项目"),
             primaryTitle: AppLocalized("添加"), primaryAction: add,
             primaryDisabled: projectPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         ) {
+            Picker("项目类型", selection: $projectType) {
+                ForEach(ProjectType.allCases, id: \.self) { type in Text(type.groupTitle).tag(type) }
+            }
+            .pickerStyle(.segmented)
             projectPathField
             ScrollView { autoDetectionSection }.frame(maxHeight: 330)
         }
         .frame(width: Layout.sheetWidth)
-        .task(id: projectPath) {
+        .task(id: AnalysisRequest(path: projectPath, type: projectType)) {
             projectAnalysis = nil
             let path = projectPath.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !path.isEmpty else { return }
@@ -92,10 +106,6 @@ struct AddProjectSheet: View {
                 .font(.system(size: AppConfig.UI.smallFontSize))
                 .foregroundStyle(.secondary)
 
-            Text("不会再写入命令模板卡片；项目卡片里展示的就是项目自身命令。")
-                .font(.system(size: AppConfig.UI.smallFontSize))
-                .foregroundStyle(.secondary)
-
             if let analysis = projectAnalysis {
                 Divider()
                     .padding(.vertical, AppConfig.UI.smallSpacing)
@@ -132,7 +142,7 @@ struct AddProjectSheet: View {
                     Text("可选启动模式")
                         .font(.system(size: AppConfig.UI.smallFontSize, weight: .medium))
                     ForEach(snapshot.startupModes) { mode in
-                        previewRow(mode.displayName, mode.startCommand)
+                        previewRow(mode.displayTitle, mode.startCommand)
                     }
                 }
                 previewRow(AppLocalized("安装依赖"), snapshot.installCommand)
@@ -159,7 +169,7 @@ struct AddProjectSheet: View {
     }
 
     private func add() {
-        switch onAdd(projectPath) {
+        switch onAdd(projectPath, projectType) {
         case .success: dismiss()
         case .failure(let error): addErrorMessage = error.localizedDescription
         }
@@ -170,6 +180,6 @@ struct AddProjectSheet: View {
 #Preview {
     AddProjectSheet(
         projectType: .devServer,
-        onAdd: { _ in .failure(.invalidConfiguration("预览不会添加项目")) }
+        onAdd: { _, _ in .failure(.invalidConfiguration("预览不会添加项目")) }
     )
 }

@@ -51,6 +51,7 @@ struct TechneApp: App {
         .commands {
             MainWindowNavigationCommands()
             TechneAppCommands()
+            ProjectDetailCommands()
         }
     }
 }

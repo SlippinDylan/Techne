@@ -10,6 +10,9 @@ struct ConsoleTextViewport: NSViewRepresentable {
     let padding: CGFloat
     var position: ProjectTerminalBufferStore.Position? = nil
 
+    // Embedded consoles follow only at the bottom. The workspace has an explicit toggle.
+    var autoScroll: Bool? = nil
+
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
@@ -44,7 +47,9 @@ struct ConsoleTextViewport: NSViewRepresentable {
         let change = coordinator.cache.update(text: text, placeholder: isPlaceholder, padding: padding, width: width, position: position)
         let previousHeight = coordinator.lastHeight
         coordinator.lastHeight = scrollView.contentSize.height
-        guard change != .unchanged || previousHeight != coordinator.lastHeight else { return }
+        let enabledFollow = autoScroll == true && coordinator.lastAutoScroll != true
+        coordinator.lastAutoScroll = autoScroll
+        guard change != .unchanged || previousHeight != coordinator.lastHeight || enabledFollow else { return }
 
         let previous = viewportState(for: scrollView, height: previousHeight)
         var appendedRange: NSRange?
@@ -73,7 +78,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
             updateDocumentFrame(for: textView, proposedWidth: width, padding: padding, appendedRange: appendedRange)
         }
         let updated = viewportState(for: scrollView)
-        if firstLayout || previous.shouldFollowOutput {
+        if autoScroll ?? (firstLayout || previous.shouldFollowOutput) {
             scrollToBottom(in: scrollView, viewportState: updated)
         } else {
             restoreViewport(to: previous.originY, in: scrollView, viewportState: updated)
@@ -201,6 +206,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
     final class Coordinator {
         fileprivate var viewport: ConsoleTextViewport?
         fileprivate var resize: AnyCancellable?
+        fileprivate var lastAutoScroll: Bool?
         fileprivate var lastHeight: CGFloat?
         fileprivate var cache = RenderCache()
     }

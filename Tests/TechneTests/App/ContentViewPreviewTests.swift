@@ -1,5 +1,4 @@
-import AppKit
-import SwiftUI
+import Foundation
 import Testing
 @testable import Techne
 
@@ -40,6 +39,20 @@ struct ContentViewPreviewTests {
 
     @MainActor
     @Test
+    func previewBrowserRefreshCreatesItsStoreInsideThePreviewSession() async throws {
+        let environment = ContentViewPreviewEnvironment.make()
+        let profiles = environment.persistenceRoot.directoryURL.appending(path: "browsers/profiles")
+        environment.browserDetection.refresh()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while environment.browserDetection.isLoading && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(FileManager.default.fileExists(atPath: profiles.path))
+        #expect(environment.browserDetection.instances.isEmpty)
+    }
+
+    @MainActor
+    @Test
     func previewEnvironmentReleasesItsTemporaryPersistenceDirectory() {
         var environment: ContentViewPreviewEnvironment? = ContentViewPreviewEnvironment.make()
         let persistenceDirectory = try! #require(environment?.persistenceRoot.directoryURL)
@@ -51,23 +64,13 @@ struct ContentViewPreviewTests {
         #expect(FileManager.default.fileExists(atPath: persistenceDirectory.path) == false)
     }
 
-    @MainActor
-    private func makeHostedWindow<Content: View>(rootView: Content) -> NSWindow {
-        let hostingController = NSHostingController(rootView: rootView)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: true
-        )
-
-        window.contentViewController = hostingController
-        _ = window.contentViewController?.view
-        window.makeKeyAndOrderFront(nil)
-        window.layoutIfNeeded()
-        window.displayIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-
-        return window
+    @Test
+    func projectAndMenuDestinationsRoundTripThroughStorage() {
+        let destinations = SidebarItem.allCases.map(WorkspaceDestination.page)
+            + ProjectType.allCases.map { WorkspaceDestination.project(UUID(), $0) }
+        for destination in destinations {
+            #expect(WorkspaceDestination(rawValue: destination.rawValue) == destination)
+        }
+        #expect(WorkspaceDestination(rawValue: "obsolete") == nil)
     }
 }

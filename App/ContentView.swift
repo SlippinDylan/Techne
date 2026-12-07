@@ -1,197 +1,213 @@
-//
-//  ContentView.swift
-//  Techne
-//
-//  Created by SlippinDylan on 2025/12/13.
-//
-
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ContentView: View {
     let commandConfigService: CommandConfigService
     let projectService: ProjectService
     let updateController: ApplicationUpdateController
     let browserLaunchService: BrowserLaunchService
-    @Environment(MainWindowNavigationCoordinator.self) private var mainWindowNavigation
+    @Environment(MainWindowNavigationCoordinator.self) private var navigation
+    @Environment(ChromeDetectionService.self) private var chrome
+    @Environment(DevServerDetectionService.self) private var detection
+    @State private var browsers = BrowserDetectionService()
+    @State private var adb = ADBDeployViewModel()
 
-    private enum SidebarGroup { case primary, utility }
-    @FocusState private var sidebarFocus: SidebarGroup?
-    @State private var selectedItem: SidebarItem? = .devEnvironment
-    @Environment(ChromeDetectionService.self) private var chromeDetectionService
-    @Environment(DevServerDetectionService.self) private var devServerDetectionService
-    @State private var browserDetectionService = BrowserDetectionService()
-    @State private var adbDeployViewModel = ADBDeployViewModel()
-    @AppStorage("expandedTerminalProjectIDs") private var storedExpandedIDs = ""
-    private var expandedTerminalProjectIDs: Binding<Set<UUID>> {
-        Binding(get: {
-            Set(storedExpandedIDs.split(separator: ",").compactMap { UUID(uuidString: String($0)) })
-        }, set: { ids in
-            storedExpandedIDs = ids.map(\.uuidString).sorted().joined(separator: ",")
-        })
-    }
+    @AppStorage("workspace.destination") private var destination = WorkspaceDestination.page(.devEnvironment)
+    @AppStorage("workspace.devExpanded") private var devExpanded = true
+    @AppStorage("workspace.miniExpanded") private var miniExpanded = true
+    @State private var pendingMenuGroup: SidebarItem?
+    @State private var query = ""
     @State private var sheet: ProjectSheet?
-    @State private var projectError: String?
-    @State private var weChatInstalled: Bool?
+    @State private var errorMessage: String?
     @State private var relatedServers: [UUID: DevServer] = [:]
+    @State private var weChatInstalled = false
+    @State private var refreshRevision = 0
 
-    private struct ShellProjectKey: Equatable {
-        let id: UUID
-        let path: String
-        let pid: Int32?
-    }
-
-    private var shellProjectKeys: [ShellProjectKey] {
-        projectService.projects.compactMap {
-            $0.type == .devServer && $0.runtimeKind == .shell ? ShellProjectKey(id: $0.id, path: $0.path, pid: $0.runningProcessPID) : nil
-        }
-    }
-
-    private func updateRelatedServers() {
-        relatedServers = DevServerProjectMatcher.relatedServers(devServerDetectionService.servers, projects: projectService.projects)
-    }
-
-    private enum ProjectSheet: Identifiable, Hashable {
+    private enum ProjectSheet: Hashable, Identifiable {
         case add(ProjectType)
         case browser(BrowserLaunchMode)
         var id: Self { self }
     }
 
-    // LogService 是单例，直接引用
-    private var logService: LogService { LogService.shared }
+    private struct MatchKey: Equatable {
+        let id: UUID
+        let path: String
+        let type: ProjectType
+        let runtime: ProjectRuntimeKind
+        let pid: Int32?
+    }
+
+    private var matchKeys: [MatchKey] {
+        projectService.projects.map {
+            MatchKey(id: $0.id, path: $0.path, type: $0.type, runtime: $0.runtimeKind, pid: $0.runningProcessPID)
+        }
+    }
+
+    private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        let running = projectService.projects.filter { $0.isRunning || relatedServers[$0.id] != nil }
-        return NavigationSplitView {
-            // 侧边栏
-            sidebarList(.primary, items: SidebarItem.primaryItems, running: running)
-                .onKeyPress(.downArrow) {
-                    guard selectedItem == SidebarItem.primaryItems.last else { return .ignored }
-                    selectedItem = SidebarItem.utilityItems.first
-                    sidebarFocus = .utility
-                    return .handled
-                }
-                .safeAreaBar(edge: .bottom, spacing: 0) {
-                    sidebarList(.utility, items: SidebarItem.utilityItems, running: running)
-                        .frame(height: 80)
-                        .onKeyPress(.upArrow) {
-                            guard selectedItem == SidebarItem.utilityItems.first else { return .ignored }
-                            selectedItem = SidebarItem.primaryItems.last
-                            sidebarFocus = .primary
-                            return .handled
-                        }
-                }
-            .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 300)
+        let visible = projectService.projects.filter { WorkspaceDestination.matches($0, query: query) }
+        let selection = displayedDestination(in: visible)
+        NavigationSplitView {
+            WorkspaceSidebar(projects: visible, servers: relatedServers, pending: projectService.projectsWithPendingOperations,
+                             selection: pendingMenuGroup.map(WorkspaceDestination.page) ?? destination, query: $query, devExpanded: expansion($devExpanded),
+                             miniExpanded: expansion($miniExpanded), loading: projectService.isLoading || chrome.isLoading || detection.isLoading,
+                             select: select, add: { sheet = .add(selection.projectType ?? .devServer) },
+                             refresh: refresh, newBrowser: { sheet = .browser(.manual) }, onError: { errorMessage = $0 })
         } detail: {
-            // 详情区域
-            ZStack {
-                projectList(.devServer, page: .devEnvironment)
-                projectList(.miniApp, page: .miniApp)
-                switch selectedItem ?? .devEnvironment {
-                case .devEnvironment, .miniApp: EmptyView()
-                case .adbDeploy: ADBDeployView(viewModel: adbDeployViewModel)
-                case .settings:
-                    SettingsContentView(projectService: projectService, commandConfigService: commandConfigService,
-                                        updateController: updateController)
-                case .logs: LogView()
+            VStack(spacing: 0) {
+                if let error = projectService.persistenceError {
+                    Label(AppLocalizedFormat(projectService.loadOrMigrationError == nil ? "error.project.save_warning" : "error.project.load_warning",
+                                             error.localizedDescription), systemImage: "exclamationmark.triangle")
+                        .textSelection(.enabled).padding(8)
+                    Divider()
+                }
+                if searching && visible.isEmpty {
+                    ContentUnavailableView {
+                        Label("project.no_matches", systemImage: "magnifyingglass")
+                    } actions: { Button("清除搜索") { query = "" } }
+                } else if case let .project(id, _) = selection, let project = visible.first(where: { $0.id == id }) {
+                    ProjectDetailView(project: project, server: relatedServers[id], weChatInstalled: weChatInstalled,
+                                      refreshRevision: refreshRevision, onBrowser: { sheet = .browser($0) },
+                                      onError: { errorMessage = $0 })
+                        .id(project.id)
+                } else if case let .page(item) = selection {
+                    page(item)
+                        .navigationTitle(item.title)
+                        .navigationSubtitle(item.subtitle)
                 }
             }
-            .environment(projectService)
-            .environment(logService)
-            .environment(browserDetectionService)
-            .navigationTitle((selectedItem ?? .devEnvironment).title)
-            .navigationSubtitle((selectedItem ?? .devEnvironment).subtitle)
-            .sheet(item: $sheet) { target in
-                switch target {
-                case .add(let type):
-                    AddProjectSheet(projectType: type) { projectService.addProject(path: $0, type: type) }
-                case .browser(let target):
-                    BrowserLaunchSheet(target: target, service: browserLaunchService)
-                        .environment(browserDetectionService)
-                }
-            }
-            .alert("错误", isPresented: Binding(get: { projectError != nil }, set: { if !$0 { projectError = nil } })) {
-                Button("确定", role: .cancel) {}
-            } message: { Text(projectError ?? "") }
-            .toolbar {
-                let item = selectedItem ?? .devEnvironment
-                ProjectListToolbar(item: item, isLoading: projectService.isLoading,
-                                   refresh: { refreshCurrentSidebarItem(item) }, openBrowser: { sheet = .browser(.manual) },
-                                   addProject: { sheet = .add(item == .devEnvironment ? .devServer : .miniApp) })
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationSplitViewStyle(.prominentDetail)
-        .frame(minWidth: 1080, minHeight: 720)
-        .onChange(of: selectedItem) { oldValue, newValue in
-            if newValue == nil {
-                selectedItem = oldValue ?? .devEnvironment
+        .environment(projectService)
+        .environment(LogService.shared)
+        .environment(browsers)
+        .sheet(item: $sheet) { target in
+            switch target {
+            case .add(let type):
+                AddProjectSheet(projectType: type) { path, chosenType in
+                    let result = projectService.addProject(path: path, type: chosenType)
+                    if case let .success(project) = result {
+                        query = ""
+                        expand(chosenType)
+                        select(.project(project.id, chosenType))
+                    }
+                    return result
+                }
+            case .browser(let mode):
+                BrowserLaunchSheet(target: mode, service: browserLaunchService).environment(browsers)
             }
         }
-        .onChange(of: shellProjectKeys, initial: true) { updateRelatedServers() }
-        .onChange(of: projectService.projects.map(\.path)) { updateRelatedServers() }
-        .onChange(of: devServerDetectionService.servers) { updateRelatedServers() }
-        .task(id: selectedItem) {
-            if selectedItem == .miniApp { weChatInstalled = WeChatDevToolsService().isInstalled }
-        }
-        .onChange(of: projectService.projects.map(\.id)) { _, ids in
-            if projectService.loadOrMigrationError == nil { expandedTerminalProjectIDs.wrappedValue.formIntersection(ids) }
-        }
+        .alert("错误", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button("确定", role: .cancel) {}
+        } message: { Text(errorMessage ?? "") }
+        .onChange(of: matchKeys, initial: true) { reconcileServers() }
+        .onChange(of: detection.servers) { reconcileServers() }
         .onAppear {
-            applyPendingSidebarSelection()
+            weChatInstalled = projectService.weChatDevToolsService.isInstalled
+            applyNavigation()
+            if pendingMenuGroup == nil { detection.refresh() }
+            chrome.refresh()
         }
-        .onChange(of: mainWindowNavigation.selectionRevision) { _, _ in
-            applyPendingSidebarSelection()
+        .onChange(of: pendingMenuGroup != nil && !projectService.isLoading && !detection.isLoading) {
+            finishMenuNavigation()
+        }
+        .onChange(of: navigation.selectionRevision) { applyNavigation() }
+        .onChange(of: projectService.projects.map(\.id), initial: true) {
+            guard pendingMenuGroup == nil, projectService.loadOrMigrationError == nil, let type = destination.projectType else { return }
+            if case .project(let id, _) = destination, projectService.projects.contains(where: { $0.id == id }) { return }
+            destination = preferred(type)
         }
     }
 
-    // MARK: - Helper Views & Methods
-
-    private func projectList(_ type: ProjectType, page: SidebarItem) -> some View {
-        let active = (selectedItem ?? .devEnvironment) == page
-        return ProjectListView(projectType: type, relatedServers: relatedServers, weChatInstalled: weChatInstalled,
-                               expandedTerminalProjectIDs: expandedTerminalProjectIDs, onAdd: { sheet = .add(type) },
-                               onBrowser: { sheet = .browser($0) }, onError: { projectError = $0 })
-            .opacity(active ? 1 : 0)
-            .disabled(!active)
-            .allowsHitTesting(active)
-            .accessibilityHidden(!active)
-    }
-
-    private func sidebarList(_ group: SidebarGroup, items: [SidebarItem], running: [Project]) -> some View {
-        List(items, selection: Binding(
-            get: { selectedItem.flatMap { items.contains($0) ? $0 : nil } },
-            set: { if let item = $0 { selectedItem = item } }
-        )) { item in
-            let count = switch item {
-            case .devEnvironment: running.filter { $0.type == .devServer }.count
-            case .miniApp: running.filter { $0.type == .miniApp }.count
-            default: 0
+    @ViewBuilder
+    private func page(_ item: SidebarItem) -> some View {
+        switch item {
+        case .devEnvironment, .miniApp:
+            if pendingMenuGroup != nil || projectService.isLoading {
+                ProgressView()
+            } else if projectService.loadOrMigrationError == nil {
+                ContentUnavailableView {
+                    Label(AppLocalized(item == .devEnvironment ? "暂无开发项目" : "暂无小程序项目"), systemImage: "folder")
+                } actions: {
+                    Button("添加项目") { sheet = .add(item == .devEnvironment ? .devServer : .miniApp) }
+                }
             }
-            Label(item.title, systemImage: item.icon)
-                .badge(count)
-                .padding(.vertical, 4)
-                .tag(item)
-                .accessibilityAddTraits(item == selectedItem ? .isSelected : [])
+        case .adbDeploy: ADBDeployView(viewModel: adb)
+        case .settings:
+            SettingsContentView(projectService: projectService, commandConfigService: commandConfigService, updateController: updateController)
+        case .logs: LogView()
         }
-        .listStyle(.sidebar)
-        .focused($sidebarFocus, equals: group)
     }
 
-    private func applyPendingSidebarSelection() {
-        guard let item = mainWindowNavigation.consumePendingSidebarItem() else {
+    private func displayedDestination(in visible: [Project]) -> WorkspaceDestination {
+        if let pendingMenuGroup { return .page(pendingMenuGroup) }
+        if searching {
+            if case let .project(id, _) = destination, visible.contains(where: { $0.id == id }) { return destination }
+            if let first = visible.first { return .project(first.id, first.type) }
+        }
+        if case let .page(page) = destination, let type = WorkspaceDestination.page(page).projectType {
+            return preferred(type)
+        }
+        return destination
+    }
+
+    private func preferred(_ type: ProjectType) -> WorkspaceDestination {
+        .preferred(in: type, projects: projectService.projects, servers: relatedServers)
+    }
+
+    private func select(_ item: WorkspaceDestination) {
+        pendingMenuGroup = nil
+        if case .page = item {
+            query = ""
+            if let type = item.projectType {
+                expand(type)
+                destination = preferred(type)
+                return
+            }
+        }
+        destination = item
+    }
+
+    private func expansion(_ stored: Binding<Bool>) -> Binding<Bool> {
+        // Searching reveals matches without replacing the user's saved disclosure state.
+        Binding(get: { searching || stored.wrappedValue }, set: { if !searching { stored.wrappedValue = $0 } })
+    }
+
+    private func expand(_ type: ProjectType) {
+        if type == .devServer { devExpanded = true } else { miniExpanded = true }
+    }
+
+    private func applyNavigation() {
+        guard let item = navigation.consumePendingSidebarItem() else { return }
+        guard let type = WorkspaceDestination.page(item).projectType else {
+            select(.page(item))
             return
         }
-        selectedItem = item
+        query = ""
+        expand(type)
+        pendingMenuGroup = item
+        projectService.refreshAll()
+        detection.refresh()
     }
 
-    private func refreshCurrentSidebarItem(_ item: SidebarItem) {
-        projectService.refreshAll()
-        if item == .miniApp { weChatInstalled = WeChatDevToolsService().isInstalled }
+    private func finishMenuNavigation() {
+        guard let item = pendingMenuGroup, let type = WorkspaceDestination.page(item).projectType,
+              !projectService.isLoading, !detection.isLoading else { return }
+        reconcileServers()
+        select(preferred(type))
+    }
 
-        if item == .devEnvironment {
-            devServerDetectionService.refresh()
-            chromeDetectionService.refresh()
-            browserDetectionService.refresh()
-        }
+    private func reconcileServers() {
+        relatedServers = DevServerProjectMatcher.relatedServers(detection.servers, projects: projectService.projects)
+    }
+
+    private func refresh() {
+        projectService.refreshAll()
+        detection.refresh()
+        chrome.refresh()
+        browsers.refresh()
+        weChatInstalled = projectService.weChatDevToolsService.isInstalled
+        refreshRevision += 1
     }
 }

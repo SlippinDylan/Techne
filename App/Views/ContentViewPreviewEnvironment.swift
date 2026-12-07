@@ -3,14 +3,16 @@ import SwiftUI
 extension ContentView {
     @MainActor
     static func preview() -> some View {
-        ContentViewPreviewEnvironment.make().makeView()
+        ContentViewPreviewEnvironment.make()
     }
 }
 
-struct ContentViewPreviewEnvironment {
+struct ContentViewPreviewEnvironment: View {
     private let previewPersistenceSession: PreviewPersistenceSession
     let commandConfigService: CommandConfigService
     let projectService: ProjectService
+    let browserDetection: ChromeDetectionService
+    let browserLauncher: BrowserLaunchService
     let navigationCoordinator: MainWindowNavigationCoordinator
 
     var persistenceRoot: PersistenceRoot {
@@ -39,26 +41,29 @@ struct ContentViewPreviewEnvironment {
             startupBehavior: .empty
         )
 
+        let store = BrowserInstanceStore(rootDirectoryURL: persistenceRoot.directoryURL.appending(path: "browsers"))
         return ContentViewPreviewEnvironment(
             previewPersistenceSession: previewPersistenceSession,
             commandConfigService: commandConfigService,
             projectService: projectService,
+            browserDetection: ChromeDetectionService(instanceStore: store, logService: LogService(initialLogs: [])),
+            browserLauncher: BrowserLaunchService(instanceStore: store),
             navigationCoordinator: navigationCoordinator
         )
     }
 
     @MainActor
-    func makeView() -> some View {
+    var body: some View {
         ContentView(
             commandConfigService: commandConfigService,
             projectService: projectService,
             updateController: ApplicationUpdateController(updaterEnabled: false),
-            browserLaunchService: BrowserLaunchService()
+            browserLaunchService: browserLauncher
         )
         .environment(LaunchSettings.shared)
         .environment(navigationCoordinator)
-        .environment(DevServerDetectionService())
-        .environment(ChromeDetectionService())
+        .environment(DevServerDetectionService(logService: LogService(initialLogs: []), scan: { [] }))
+        .environment(browserDetection)
     }
 }
 #Preview {
