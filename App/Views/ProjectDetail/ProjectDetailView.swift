@@ -37,7 +37,6 @@ struct ProjectDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Divider()
             ProjectContextStrip(runtime: runtime, repository: repository, busy: busy, openAddress: launchBrowser,
                                 showDiff: { tab = .diff }, switchMode: { mode in
                 perform { await service.switchStartupMode(for: project, to: mode) }
@@ -51,8 +50,11 @@ struct ProjectDetailView: View {
                                 repositoryError: repositoryError, readingRepository: readingRepository,
                                 instances: relatedInstances, canDiscard: canDiscard, weChatInstalled: weChatInstalled,
                                 launchBrowser: launchBrowser, closeInstance: closeInstance,
+                                openTerminal: { openProjectTerminal(at: project.path, onError: onError) },
                                 discard: { confirmDiscard = true })
-            case .terminal: ProjectTerminalView(runtime: runtime)
+            case .terminal:
+                ProjectTerminalView(runtime: runtime,
+                                    openTerminal: { openProjectTerminal(at: project.path, onError: onError) })
             case .diff:
                 ProjectDiffView(project: project, refreshRevision: refreshRevision, busy: busy,
                                 canDiscardWorkspace: canDiscard, discardWorkspace: discardWorkingTree)
@@ -66,7 +68,7 @@ struct ProjectDetailView: View {
                                  stop: { perform { await service.stopServer(for: project) } },
                                  restart: { perform { await service.restartServer(for: project) } },
                                  browser: launchBrowser, resetWatcher: { perform { await service.resetMiniAppFileWatching(for: project) } },
-                                 remove: { confirmRemoval = true }, onError: onError)
+                                 remove: { confirmRemoval = true })
         }
         .focusedSceneValue(\.projectDetailTab, $tab)
         .task(id: MetadataRequest(path: project.path, revision: refreshRevision)) { await readMetadata() }

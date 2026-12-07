@@ -44,3 +44,19 @@ func copyProjectText(_ text: String) -> Bool {
     NSPasteboard.general.clearContents()
     return NSPasteboard.general.setString(text, forType: .string)
 }
+
+@MainActor
+func openProjectTerminal(at path: String, onError: @escaping (String) -> Void) {
+    guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+        onError(AppLocalized("project.terminal_unavailable"))
+        return
+    }
+    Task {
+        do {
+            _ = try await NSWorkspace.shared.open([URL(fileURLWithPath: path, isDirectory: true)],
+                                                  withApplicationAt: terminal, configuration: .init())
+        } catch {
+            onError(error.localizedDescription)
+        }
+    }
+}

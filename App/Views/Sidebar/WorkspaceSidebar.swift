@@ -37,12 +37,11 @@ struct WorkspaceSidebar: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                Divider().padding(.bottom, 4)
                 ForEach(SidebarItem.utilityItems) { pageRow($0) }
             }
             .padding(.horizontal, 10)
+            .padding(.top, 6)
             .padding(.bottom, 8)
-            .background(.bar)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
         .toolbar(removing: .sidebarToggle)

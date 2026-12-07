@@ -12,6 +12,7 @@ struct ProjectOverview: View {
     let weChatInstalled: Bool
     let launchBrowser: () -> Void
     let closeInstance: (ChromeInstance) -> Void
+    let openTerminal: () -> Void
     let discard: () -> Void
 
     @State private var commandsExpanded = false
@@ -30,6 +31,8 @@ struct ProjectOverview: View {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
                         }
                         .labelStyle(.iconOnly).help("在访达中打开")
+                        Button("在终端打开", systemImage: "terminal", action: openTerminal)
+                            .labelStyle(.iconOnly).help("在终端打开")
                     }
                     if let root = workspaceRoot, root != project.path {
                         rowDivider
@@ -39,32 +42,51 @@ struct ProjectOverview: View {
                     row(AppLocalized("项目类型")) { Text(runtime.profile) }
                 }
 
-                groupCard("detail.runtime") {
-                    row(AppLocalized("运行状态")) {
-                        Circle().fill(runtime.running ? Color.green : .secondary).frame(width: 7, height: 7)
-                        Text(runtime.status)
-                    }
-                    rowDivider
-                    row(AppLocalized("PID")) { Text(runtime.pid.map { String($0) } ?? "–").textSelection(.enabled) }
-                    rowDivider
-                    row(AppLocalized("监听地址")) {
-                        Button(runtime.address, action: launchBrowser)
-                            .disabled(runtime.server == nil)
-                            .foregroundStyle(runtime.server == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
-                    }
-                    rowDivider
-                    if project.type == .devServer {
-                        row(AppLocalized("浏览器实例")) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ForEach(instances) { instance in
-                                    BrowserInstanceRow(instance: instance) { closeInstance(instance) }
-                                }
-                                Button("新建实例", systemImage: "plus", action: launchBrowser)
-                                    .disabled(runtime.server == nil)
-                            }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(AppLocalized("detail.runtime"))
+                            .font(.caption.weight(.semibold))
+                            .tracking(0.8)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        if project.type == .devServer {
+                            Button("新建实例", systemImage: "plus", action: launchBrowser)
+                                .font(.caption.weight(.medium))
+                                .controlSize(.small)
+                                .disabled(runtime.server == nil)
                         }
-                    } else {
-                        row(AppLocalized("微信工具")) { Text(AppLocalized(weChatInstalled ? "wechat.tools_detected" : "wechat.tools_missing")) }
+                    }
+                    surfaceCard {
+                        row(AppLocalized("运行状态")) {
+                            Circle().fill(runtime.running ? Color.green : .secondary).frame(width: 7, height: 7)
+                            Text(runtime.status)
+                        }
+                        rowDivider
+                        row(AppLocalized("PID")) { Text(runtime.pid.map { String($0) } ?? "–").textSelection(.enabled) }
+                        rowDivider
+                        row(AppLocalized("监听地址")) {
+                            Button(runtime.address, action: launchBrowser)
+                                .disabled(runtime.server == nil)
+                                .foregroundStyle(runtime.server == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                        }
+                        rowDivider
+                        if project.type == .devServer {
+                            row(AppLocalized("浏览器实例")) {
+                                if instances.isEmpty {
+                                    Text("暂无运行中的实例")
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        ForEach(instances) { instance in
+                                            BrowserInstanceRow(instance: instance, onKill: { closeInstance(instance) }, compact: true)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                        } else {
+                            row(AppLocalized("微信工具")) { Text(AppLocalized(weChatInstalled ? "wechat.tools_detected" : "wechat.tools_missing")) }
+                        }
                     }
                 }
 

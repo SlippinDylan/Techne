@@ -12,15 +12,17 @@ import SwiftUI
 struct BrowserInstanceRow: View {
     let instance: ChromeInstance
     let onKill: () -> Void
+    var compact: Bool = false
 
     var body: some View {
-        HStack(spacing: AppConfig.UI.largeSpacing) {
+        HStack(spacing: compact ? 10 : AppConfig.UI.largeSpacing) {
             instanceIcon
             instanceInfo
             Spacer()
             killButton
         }
-        .padding(AppConfig.UI.largePadding)
+        .padding(.vertical, compact ? 4 : AppConfig.UI.largePadding)
+        .padding(.horizontal, compact ? 0 : AppConfig.UI.largePadding)
     }
 
     // MARK: - Instance Icon

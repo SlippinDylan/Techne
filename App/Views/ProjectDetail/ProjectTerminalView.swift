@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ProjectTerminalView: View {
     let runtime: ProjectRuntimeSummary
+    let openTerminal: () -> Void
     @AppStorage("workspace.terminal.autoScroll") private var autoScroll = true
     @State private var showingControls = false
     @State private var copiedFeedback: UUID?
@@ -56,6 +57,14 @@ struct ProjectTerminalView: View {
                 Text(runtime.status).font(.callout.weight(.medium))
             }
             Divider()
+            Button {
+                showingControls = false
+                openTerminal()
+            } label: {
+                Label("在终端打开", systemImage: "terminal")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             Button {
                 if copyProjectText(buffer.text) { copiedFeedback = UUID() }
             } label: {

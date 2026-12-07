@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 struct ProjectDetailToolbar: ToolbarContent {
@@ -13,22 +12,22 @@ struct ProjectDetailToolbar: ToolbarContent {
     let browser: () -> Void
     let resetWatcher: () -> Void
     let remove: () -> Void
-    let onError: (String) -> Void
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(project.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                Text(project.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
                 ClickablePathLabel(path: project.path)
             }
             .padding(.leading, 10)
-            .frame(maxWidth: 260, alignment: .leading)
+            .frame(maxWidth: 280, alignment: .leading)
         }
         .sharedBackgroundVisibility(.hidden)
 
-        ToolbarSpacer(.fixed, placement: .navigation)
-
-        ToolbarItem(placement: .navigation) {
+        ToolbarItemGroup(placement: .primaryAction) {
             Picker("项目视图", selection: $tab) {
                 ForEach(ProjectDetailTab.allCases, id: \.self) { item in
                     Text(item.title(fileCount: project.uncommittedFileCount)).tag(item)
@@ -38,7 +37,7 @@ struct ProjectDetailToolbar: ToolbarContent {
             .labelsHidden()
         }
 
-        ToolbarSpacer(.flexible)
+        ToolbarSpacer(.fixed, placement: .primaryAction)
 
         ToolbarItemGroup(placement: .primaryAction) {
             if busy {
@@ -48,23 +47,21 @@ struct ProjectDetailToolbar: ToolbarContent {
             } else if running {
                 action("停止", "stop.fill", stop)
                 action("重新启动", "arrow.clockwise", restart)
+                if project.type == .devServer, canOpenBrowser {
+                    action("在浏览器打开", "globe", browser)
+                } else if project.type == .miniApp {
+                    action("重置微信监听", "arrow.trianglehead.2.clockwise", resetWatcher)
+                }
             } else {
                 action("启动", "play.fill", start)
+                if project.type == .miniApp {
+                    action("重置微信监听", "arrow.trianglehead.2.clockwise", resetWatcher)
+                }
             }
         }
+
         ToolbarSpacer(.fixed, placement: .primaryAction)
-        ToolbarItemGroup(placement: .primaryAction) {
-            action("在访达中打开", "folder") {
-                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
-            }
-            action("在终端打开", "terminal", openTerminal)
-            if project.type == .devServer {
-                action("在浏览器打开", "globe", browser).disabled(!canOpenBrowser)
-            } else {
-                action("重置微信监听", "arrow.trianglehead.2.clockwise", resetWatcher).disabled(busy)
-            }
-        }
-        ToolbarSpacer(.fixed, placement: .primaryAction)
+
         ToolbarItem(placement: .primaryAction) {
             Button(role: .destructive, action: remove) {
                 Image(systemName: "trash")
@@ -80,18 +77,5 @@ struct ProjectDetailToolbar: ToolbarContent {
         Button(AppLocalized(key), systemImage: icon, action: perform)
             .labelStyle(.iconOnly)
             .help(AppLocalized(key))
-    }
-
-    private func openTerminal() {
-        guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
-            onError(AppLocalized("project.terminal_unavailable"))
-            return
-        }
-        Task {
-            do {
-                _ = try await NSWorkspace.shared.open([URL(fileURLWithPath: project.path, isDirectory: true)],
-                                                      withApplicationAt: terminal, configuration: .init())
-            } catch { onError(error.localizedDescription) }
-        }
     }
 }
