@@ -30,7 +30,7 @@ Techne 適合經常處理同一批本機專案的開發者。明確加入一次�
   <tr>
     <td width="32%">
       <strong>專案、Git 與服務</strong><br><br>
-      查看目前分支和未提交檔案；工作目錄乾淨時可切換分支；啟動、停止或重新啟動服務。Techne 會尋找與已管理 Node、Bun 或 Deno 專案相關的本機監聽服務。
+      查看目前分支和未提交檔案；工作目錄乾淨時可切換分支；啟動、停止或重新啟動服務。差異比對支援並排與統一檢視。檔案同時有已暫存和未暫存的修改時，會分別顯示兩段差異。Techne 會尋找與已管理 Node、Bun 或 Deno 專案相關的本機監聽服務。
     </td>
     <td width="68%"><img src="images/readme/development-environment.png" alt="Techne 的專案與服務狀態"></td>
   </tr>

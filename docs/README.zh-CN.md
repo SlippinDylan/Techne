@@ -30,7 +30,7 @@ Techne 适合反复处理同一批本地项目的开发者。项目只需手动�
   <tr>
     <td width="32%">
       <strong>项目、Git 与服务</strong><br><br>
-      查看当前分支和未提交文件；工作区干净时可切换分支；启动、停止或重启服务。Techne 会查找与已管理 Node、Bun 或 Deno 项目关联的本地监听服务。
+      查看当前分支和未提交文件；工作区干净时可切换分支；启动、停止或重启服务。变更对比支持并排和统一视图。文件同时有已暂存和未暂存的修改时，两段对比分别显示。Techne 会查找与已管理 Node、Bun 或 Deno 项目关联的本地监听服务。
     </td>
     <td width="68%"><img src="images/readme/development-environment.png" alt="Techne 中的项目和服务状态"></td>
   </tr>

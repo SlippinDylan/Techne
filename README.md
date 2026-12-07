@@ -30,7 +30,7 @@ Its main project workflows are:
   <tr>
     <td width="32%">
       <strong>Projects, Git, and servers</strong><br><br>
-      Track a project's current branch and uncommitted files, switch branches when the working tree is clean, and start, stop, or restart its service. Techne finds local listening development servers associated with managed Node, Bun, or Deno projects.
+      Track a project's current branch and uncommitted files, switch branches when the working tree is clean, and start, stop, or restart its service. Review changes side by side or in a unified diff. Files with both staged and unstaged edits show each comparison separately. Techne finds local listening development servers associated with managed Node, Bun, or Deno projects.
     </td>
     <td width="68%"><img src="docs/images/readme/development-environment.png" alt="Techne development environment with project and server status"></td>
   </tr>
