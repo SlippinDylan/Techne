@@ -50,4 +50,18 @@ enum DevServerProjectMatcher {
         return result
     }
 
+    static func matchingServers(_ servers: [DevServer], for project: Project, allProjects: [Project]) -> [DevServer] {
+        guard !servers.isEmpty, project.type == .devServer, project.runtimeKind == .shell else { return [] }
+        let paths = allProjects.map(\.path)
+        let projectPath = normalize(project.path)
+        return servers
+            .filter { bestMatchingProjectPath(for: $0, managedProjectPaths: paths) == projectPath }
+            .sorted {
+                let lhsPrimary = $0.pid == project.runningProcessPID
+                let rhsPrimary = $1.pid == project.runningProcessPID
+                if lhsPrimary != rhsPrimary { return lhsPrimary }
+                return $0.port < $1.port
+            }
+    }
+
 }

@@ -4,9 +4,37 @@ import Foundation
 struct ProjectRuntimeSummary {
     let project: Project
     let server: DevServer?
+    var matchingServers: [DevServer] = []
 
-    var running: Bool { project.isRunning || server != nil }
-    var pid: Int32? { project.runningProcessPID ?? server?.pid }
+    var running: Bool { project.isRunning || server != nil || !matchingServers.isEmpty }
+    var pid: Int32? { project.runningProcessPID ?? server?.pid ?? matchingServers.first?.pid }
+
+    private var activeServers: [DevServer] {
+        var result = matchingServers
+        if let server, !result.contains(where: { $0.id == server.id }) {
+            result.insert(server, at: 0)
+        }
+        return result
+    }
+
+    var allPIDs: [Int32] {
+        var seen = Set<Int32>()
+        var pids: [Int32] = []
+        if let pid, seen.insert(pid).inserted { pids.append(pid) }
+        for item in activeServers where seen.insert(item.pid).inserted {
+            pids.append(item.pid)
+        }
+        return pids
+    }
+
+    var allPorts: [Int] {
+        var seen = Set<Int>()
+        var ports: [Int] = []
+        for item in activeServers where seen.insert(item.port).inserted {
+            ports.append(item.port)
+        }
+        return ports
+    }
 
     var status: String {
         switch project.transitionState {
@@ -17,8 +45,21 @@ struct ProjectRuntimeSummary {
         }
     }
 
-    var address: String { server.map { "localhost:\($0.port)" } ?? AppLocalized("localhost: -") }
-    var pidLabel: String { pid.map { AppLocalizedFormat("PID: %lld", Int64($0)) } ?? AppLocalized("PID: -") }
+    var address: String {
+        let ports = allPorts
+        guard !ports.isEmpty else { return AppLocalized("localhost: -") }
+        return "localhost:\(ports.map(String.init).joined(separator: "/"))"
+    }
+
+    var pidCopyText: String? {
+        let pids = allPIDs
+        return pids.isEmpty ? nil : pids.map(String.init).joined(separator: "/")
+    }
+
+    var pidLabel: String {
+        if let pidCopyText { return "PID: \(pidCopyText)" }
+        return AppLocalized("PID: -")
+    }
 
     var profile: String {
         if project.runtimeKind == .weChatNative { return AppLocalized("原生微信小程序") }

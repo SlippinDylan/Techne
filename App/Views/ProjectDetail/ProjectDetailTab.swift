@@ -1,40 +1,29 @@
 import SwiftUI
 
-enum ProjectDetailTab: String, CaseIterable {
-    case overview, terminal, diff
-
-    func title(fileCount: Int = 0) -> String {
-        switch self {
-        case .overview: AppLocalized("概况")
-        case .terminal: AppLocalized("终端")
-        case .diff: fileCount > 0 ? AppLocalizedFormat("变更 (%lld)", Int64(fileCount)) : AppLocalized("变更")
-        }
-    }
-
-    var shortcut: KeyEquivalent {
-        switch self {
-        case .overview: "1"
-        case .terminal: "2"
-        case .diff: "3"
-        }
-    }
+enum TerminalDrawerMode: String, CaseIterable {
+    case collapsed
+    case expanded
+    case maximized
 }
 
 extension FocusedValues {
-    @Entry var projectDetailTab: Binding<ProjectDetailTab>?
+    @Entry var terminalDrawerMode: Binding<TerminalDrawerMode>?
 }
 
 struct ProjectDetailCommands: Commands {
-    @FocusedValue(\.projectDetailTab) private var selection
+    @FocusedValue(\.terminalDrawerMode) private var drawerMode
 
     var body: some Commands {
         CommandGroup(after: .toolbar) {
             Divider()
-            ForEach(ProjectDetailTab.allCases, id: \.self) { tab in
-                Button(tab.title()) { selection?.wrappedValue = tab }
-                    .keyboardShortcut(tab.shortcut)
-                    .disabled(selection == nil)
+            Button("切换终端") {
+                guard let drawerMode else { return }
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    drawerMode.wrappedValue = drawerMode.wrappedValue == .collapsed ? .expanded : .collapsed
+                }
             }
+            .keyboardShortcut("j", modifiers: .command)
+            .disabled(drawerMode == nil)
         }
     }
 }

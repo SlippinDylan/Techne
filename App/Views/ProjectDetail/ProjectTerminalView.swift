@@ -2,47 +2,39 @@ import SwiftUI
 
 struct ProjectTerminalView: View {
     let runtime: ProjectRuntimeSummary
+    @Binding var drawerMode: TerminalDrawerMode
     let openTerminal: () -> Void
+    let onDragHeight: (CGFloat) -> Void
+    let onDragEnded: () -> Void
+
     @AppStorage("workspace.terminal.autoScroll") private var autoScroll = true
-    @State private var showingControls = false
     @State private var copiedFeedback: UUID?
 
     private static let terminalBackground = Color(red: 0.09, green: 0.10, blue: 0.12)
 
     var body: some View {
         let buffer = runtime.project.terminalBuffer
-        ZStack(alignment: .bottomTrailing) {
-            Self.terminalBackground
-            ConsoleTextViewport(
-                text: buffer.text.isEmpty ? AppLocalized("等待任务启动...") : buffer.text,
-                isPlaceholder: buffer.text.isEmpty,
-                padding: 18,
-                position: buffer.position,
-                autoScroll: autoScroll,
-                useDarkAppearance: true
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Button {
-                showingControls.toggle()
-            } label: {
-                Image(systemName: "line.3.horizontal.decrease")
-                    .font(.system(size: 14, weight: .medium))
-                    .frame(width: 36, height: 36)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.white)
-            .glassEffect(.regular.interactive(), in: .circle)
-            .colorScheme(.dark)
-            .help("终端选项")
-            .accessibilityLabel(Text("终端选项"))
-            .padding(16)
-            .popover(isPresented: $showingControls, arrowEdge: .top) {
-                controlsPopover(buffer: buffer)
+        VStack(spacing: 0) {
+            Rectangle().fill(Color.primary.opacity(0.10)).frame(height: 1)
+            if drawerMode == .collapsed {
+                collapsedBar(buffer: buffer)
+            } else {
+                expandedHeader(buffer: buffer)
+                Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+                ConsoleTextViewport(
+                    text: buffer.text.isEmpty ? AppLocalized("等待任务启动...") : buffer.text,
+                    isPlaceholder: buffer.text.isEmpty,
+                    padding: 16,
+                    position: buffer.position,
+                    autoScroll: autoScroll,
+                    useDarkAppearance: true
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .background(Self.terminalBackground)
         .clipped()
+        .colorScheme(.dark)
         .task(id: copiedFeedback) {
             guard copiedFeedback != nil else { return }
             do { try await Task.sleep(for: .seconds(1.2)) } catch { return }
@@ -50,97 +42,160 @@ struct ProjectTerminalView: View {
         }
     }
 
-    private func controlsPopover(buffer: ProjectTerminalBufferStore) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 7) {
-                Circle().fill(runtime.running ? Color.green : .secondary).frame(width: 7, height: 7)
-                Text(runtime.status)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
+    private func collapsedBar(buffer: ProjectTerminalBufferStore) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.16)) { drawerMode = .expanded }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "terminal")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.75))
+                    Text("终端")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.9))
+                    Circle()
+                        .fill(runtime.running ? Color.green : Color.white.opacity(0.32))
+                        .frame(width: 6, height: 6)
+                    if let lastLine = latestOutputLine(in: buffer.text) {
+                        Text(verbatim: lastLine)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.55))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    Spacer(minLength: 8)
+                }
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .buttonStyle(.plain)
 
-            TerminalPopoverActionRow(
-                title: AppLocalized("在终端打开"),
-                systemImage: "terminal"
+            drawerButton(
+                titleKey: "展开终端",
+                systemImage: "chevron.up"
             ) {
-                showingControls = false
-                openTerminal()
+                withAnimation(.easeInOut(duration: 0.16)) { drawerMode = .expanded }
             }
 
-            TerminalPopoverActionRow(
-                title: copiedFeedback == nil ? AppLocalized("复制日志") : AppLocalized("已复制"),
+            drawerButton(
+                titleKey: "最大化终端",
+                systemImage: "arrow.up.left.and.arrow.down.right"
+            ) {
+                withAnimation(.easeInOut(duration: 0.16)) { drawerMode = .maximized }
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 30)
+    }
+
+    private func expandedHeader(buffer: ProjectTerminalBufferStore) -> some View {
+        let baseHeader = HStack(spacing: 10) {
+            HStack(spacing: 7) {
+                Image(systemName: "terminal")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.75))
+                Text("终端")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.92))
+                Circle()
+                    .fill(runtime.running ? Color.green : Color.white.opacity(0.32))
+                    .frame(width: 6, height: 6)
+                Text(runtime.status)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+
+            Spacer(minLength: 0)
+
+            drawerButton(titleKey: "在终端打开", systemImage: "terminal", action: openTerminal)
+
+            drawerButton(
+                titleKey: copiedFeedback == nil ? "复制日志" : "已复制",
                 systemImage: copiedFeedback == nil ? "doc.on.doc" : "checkmark",
-                tint: copiedFeedback == nil ? .primary : .green,
+                tint: copiedFeedback == nil ? .white.opacity(0.72) : .green,
                 disabled: buffer.text.isEmpty
             ) {
                 if copyProjectText(buffer.text) { copiedFeedback = UUID() }
             }
 
-            TerminalPopoverActionRow(
-                title: AppLocalized("清空输出"),
+            drawerButton(
+                titleKey: "清空输出",
                 systemImage: "trash",
-                tint: .red,
+                tint: .red.opacity(0.9),
                 disabled: buffer.text.isEmpty
             ) {
                 buffer.replace(with: "")
-                showingControls = false
+            }
+
+            drawerButton(
+                titleKey: "自动滚动",
+                systemImage: "arrow.down.to.line",
+                tint: autoScroll ? Color.accentColor : .white.opacity(0.55)
+            ) {
+                autoScroll.toggle()
             }
 
             Divider()
-                .padding(.vertical, 4)
+                .frame(height: 12)
+                .overlay(Color.white.opacity(0.14))
 
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.down.to.line")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 18, alignment: .center)
-                Text("自动滚动")
-                    .font(.callout)
-                Spacer(minLength: 4)
-                Toggle("自动滚动", isOn: $autoScroll)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+            drawerButton(
+                titleKey: drawerMode == .maximized ? "还原终端" : "最大化终端",
+                systemImage: drawerMode == .maximized
+                    ? "arrow.down.right.and.arrow.up.left"
+                    : "arrow.up.left.and.arrow.down.right"
+            ) {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    drawerMode = drawerMode == .maximized ? .expanded : .maximized
+                }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+
+            drawerButton(titleKey: "收起终端", systemImage: "chevron.down") {
+                withAnimation(.easeInOut(duration: 0.16)) { drawerMode = .collapsed }
+            }
         }
-        .padding(10)
-        .frame(width: 220)
-        .presentationBackground(.thickMaterial)
+        .padding(.horizontal, 14)
+        .frame(height: 32)
+        .background(Color.white.opacity(0.035))
+        .contentShape(Rectangle())
+
+        if drawerMode == .expanded {
+            return AnyView(
+                baseHeader
+                    .pointerStyle(.rowResize)
+                    .gesture(
+                        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                            .onChanged { onDragHeight($0.translation.height) }
+                            .onEnded { _ in onDragEnded() }
+                    )
+            )
+        }
+        return AnyView(baseHeader)
     }
-}
 
-private struct TerminalPopoverActionRow: View {
-    let title: String
-    let systemImage: String
-    var tint: Color = .primary
-    var disabled = false
-    let action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: systemImage)
-                    .font(.callout)
-                    .foregroundStyle(disabled ? AnyShapeStyle(tint.opacity(0.4)) : (tint == .primary ? AnyShapeStyle(.secondary) : AnyShapeStyle(tint)))
-                    .frame(width: 18, alignment: .center)
-                Text(verbatim: title)
-                    .font(.callout)
-                    .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : AnyShapeStyle(tint))
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(hovered && !disabled ? Color.primary.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 8))
+    private func drawerButton(
+        titleKey: String,
+        systemImage: String,
+        tint: Color = .white.opacity(0.72),
+        disabled: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(AppLocalized(titleKey), systemImage: systemImage, action: action)
+            .labelStyle(.iconOnly)
+            .buttonStyle(.plain)
+            .font(.caption)
+            .foregroundStyle(disabled ? tint.opacity(0.35) : tint)
+            .disabled(disabled)
+            .help(AppLocalized(titleKey))
+            .frame(width: 22, height: 22)
             .contentShape(Rectangle())
+    }
+
+    private func latestOutputLine(in text: String) -> String? {
+        for raw in text.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline).reversed() {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
         }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .onHover { hovered = $0 }
+        return nil
     }
 }
