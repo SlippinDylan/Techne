@@ -29,6 +29,7 @@ struct BranchPickerPopover: View {
         }
         .padding(10)
         .frame(width: 268, alignment: .leading)
+        .presentationBackground(.thickMaterial)
     }
 
     private var headerView: some View {
@@ -112,7 +113,7 @@ private struct BranchPopoverRow: View {
 
                 Text(verbatim: branch)
                     .font(.callout.weight(isCurrentBranch ? .semibold : .regular))
-                    .foregroundStyle(isCurrentBranch ? Color.accentColor : .primary)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
 
@@ -130,13 +131,12 @@ private struct BranchPopoverRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(isCurrentBranch)
         .help(branch)
         .onHover { hovered = $0 }
     }
 
     private var backgroundColor: Color {
-        if isCurrentBranch { return Color.accentColor.opacity(0.14) }
+        if isCurrentBranch { return Color.primary.opacity(0.12) }
         if hovered { return Color.primary.opacity(0.07) }
         return .clear
     }

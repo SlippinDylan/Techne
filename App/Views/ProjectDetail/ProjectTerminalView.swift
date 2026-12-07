@@ -110,6 +110,7 @@ struct ProjectTerminalView: View {
         }
         .padding(10)
         .frame(width: 220)
+        .presentationBackground(.thickMaterial)
     }
 }
 

@@ -28,6 +28,7 @@ struct AddProjectSheet: View {
     @State private var addErrorMessage: String?
     @State private var projectAnalysis: Result<ProjectCommandSnapshot, ProjectAnalysisError>?
     @State private var pendingDrop = PendingPathDrop()
+    @Namespace private var typeNamespace
 
     init(projectType: ProjectType, onAdd: @escaping (String, ProjectType) -> Result<Project, ProjectServiceError>) {
         _projectType = State(initialValue: projectType)
@@ -89,7 +90,7 @@ struct AddProjectSheet: View {
     }
 
     private var formHeight: CGFloat {
-        guard !trimmedPath.isEmpty else { return 156 }
+        guard !trimmedPath.isEmpty else { return 164 }
         switch projectAnalysis {
         case .success(let snapshot) where snapshot.runtimeKind != .weChatNative:
             return 350
@@ -116,19 +117,20 @@ struct AddProjectSheet: View {
 
     private var configurationSection: some View {
         Section {
-            Picker("项目类型", selection: $projectType) {
-                ForEach(ProjectType.allCases, id: \.self) { type in
-                    Text(type.groupTitle).tag(type)
-                }
+            LabeledContent("项目类型") {
+                projectTypeSwitcher
             }
-            .pickerStyle(.segmented)
 
             LabeledContent("项目路径") {
                 HStack(spacing: 8) {
-                    Image(systemName: "folder")
-                        .foregroundStyle(.tint)
-                    TextField("请输入项目路径", text: pendingDrop.editableBinding($projectPath))
-                        .textFieldStyle(.plain)
+                    if !trimmedPath.isEmpty {
+                        Text(verbatim: trimmedPath)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(trimmedPath)
+                    }
                     Button("浏览", action: chooseFolder)
                         .buttonStyle(.glass)
                         .buttonBorderShape(.capsule)
@@ -139,6 +141,39 @@ struct AddProjectSheet: View {
             Text("添加后会根据项目类型、lockfile 和 package.json scripts 自动生成完整的项目命令快照。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
+    private var projectTypeSwitcher: some View {
+        GlassEffectContainer(spacing: 4) {
+            HStack(spacing: 2) {
+                ForEach(ProjectType.allCases, id: \.self) { type in
+                    let selected = projectType == type
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) { projectType = type }
+                    } label: {
+                        Text(type.groupTitle)
+                            .font(.callout.weight(selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? .primary : .secondary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background {
+                                if selected {
+                                    Capsule()
+                                        .fill(Color.primary.opacity(0.11))
+                                        .matchedGeometryEffect(id: "addProjectType", in: typeNamespace)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                }
+            }
+            .padding(3)
+            .glassEffect(.regular.interactive(), in: .capsule)
         }
     }
 

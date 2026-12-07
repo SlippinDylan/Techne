@@ -56,6 +56,7 @@ struct ProjectBrowserPickerPopover: View {
         }
         .padding(10)
         .frame(width: 248, alignment: .leading)
+        .presentationBackground(.thickMaterial)
         .task {
             detection.refresh()
             loaded = true
