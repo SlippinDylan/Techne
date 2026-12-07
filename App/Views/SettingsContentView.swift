@@ -161,16 +161,19 @@ struct SettingsContentView: View {
                                     exportingBackup = true
                                 }
                                 .buttonStyle(.glass)
+                                .buttonBorderShape(.capsule)
 
                                 Button("导入备份") {
                                     importingBackup = true
                                 }
                                 .buttonStyle(.glass)
+                                .buttonBorderShape(.capsule)
 
                                 Button("打开数据目录") {
                                     BackupService.revealAppSupportDirectory()
                                 }
                                 .buttonStyle(.glass)
+                                .buttonBorderShape(.capsule)
                             }
                         }
                         .padding(.horizontal, 16)

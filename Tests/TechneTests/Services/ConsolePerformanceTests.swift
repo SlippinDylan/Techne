@@ -7,13 +7,11 @@ import os
 @MainActor
 struct ConsolePerformanceTests {
     @Test
-    func logTableOnlyReloadsForChangedVisibleRows() {
-        let first = LogEntry(level: .info, message: "first")
-        let second = LogEntry(level: .success, message: "second")
-        var rows = StructuredLogTableView.Rows()
-        let reloads = [[first, second], [first, second], [second, first], [second]].map { rows.update($0) }
-        #expect(reloads == [true, false, true, true])
-        #expect(rows.formattedLines == [second.id: second.formattedLine])
+    func customAttributedContentTriggersReplaceWhenLogsChangeWithoutDuplicating() {
+        var cache = ConsoleTextViewport.RenderCache()
+        #expect(cache.update(text: "first", placeholder: false, padding: 8, width: 400, hasCustomAttributes: true) == .replace)
+        #expect(cache.update(text: "first", placeholder: false, padding: 8, width: 400, hasCustomAttributes: true) == .unchanged)
+        #expect(cache.update(text: "first\nsecond", placeholder: false, padding: 8, width: 400, hasCustomAttributes: true) == .replace)
     }
 
     @Test

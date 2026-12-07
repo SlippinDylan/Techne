@@ -26,11 +26,13 @@ struct AppSheetContainer<Content: View>: View {
                 Spacer()
                 Button("取消") { dismiss() }
                     .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
                     .keyboardShortcut(.cancelAction)
                     .disabled(isBusy)
                 if let primaryTitle, let primaryAction {
                     Button(primaryTitle, action: primaryAction)
                         .buttonStyle(.glassProminent)
+                        .buttonBorderShape(.capsule)
                         .keyboardShortcut(.defaultAction)
                         .disabled(primaryDisabled || isBusy)
                 }

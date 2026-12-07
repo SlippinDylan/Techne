@@ -6,6 +6,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
     private static let autoFollowTolerance: CGFloat = 24
 
     let text: String
+    var attributedContent: NSAttributedString? = nil
     let isPlaceholder: Bool
     let padding: CGFloat
     var position: ProjectTerminalBufferStore.Position? = nil
@@ -57,7 +58,8 @@ struct ConsoleTextViewport: NSViewRepresentable {
         let width = scrollView.contentSize.width
         let firstLayout = coordinator.cache.lastWidth == nil
         let geometryChanged = width != coordinator.cache.lastWidth || padding != coordinator.cache.lastPadding
-        let change = coordinator.cache.update(text: text, placeholder: isPlaceholder, padding: padding, width: width, position: position)
+        let change = coordinator.cache.update(text: text, placeholder: isPlaceholder, padding: padding, width: width,
+                                              position: position, hasCustomAttributes: attributedContent != nil)
         let previousHeight = coordinator.lastHeight
         coordinator.lastHeight = scrollView.contentSize.height
         let enabledFollow = autoScroll == true && coordinator.lastAutoScroll != true
@@ -67,7 +69,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
         let previous = viewportState(for: scrollView, height: previousHeight)
         var appendedRange: NSRange?
         switch change {
-        case .replace: storage.setAttributedString(attributed(text))
+        case .replace: storage.setAttributedString(attributedContent ?? attributed(text))
         case .append(let suffix):
             let start = storage.length
             storage.append(attributed(suffix))
@@ -239,20 +241,24 @@ struct ConsoleTextViewport: NSViewRepresentable {
         private var lastPosition: ProjectTerminalBufferStore.Position?
         private var lastRenderedText: String?
         private var lastIsPlaceholder: Bool?
+        private var lastHasCustomAttributes: Bool?
         private(set) var lastPadding: CGFloat?
         private(set) var lastWidth: CGFloat?
 
         mutating func update(text: String, placeholder: Bool, padding: CGFloat, width: CGFloat,
-                             position: ProjectTerminalBufferStore.Position? = nil) -> Change {
+                             position: ProjectTerminalBufferStore.Position? = nil,
+                             hasCustomAttributes: Bool = false) -> Change {
             guard width > 1 else { return .unchanged }
             defer {
                 lastPosition = position
                 lastRenderedText = text
                 lastIsPlaceholder = placeholder
+                lastHasCustomAttributes = hasCustomAttributes
                 lastPadding = padding
                 lastWidth = width
             }
-            guard lastIsPlaceholder == placeholder, let previous = lastRenderedText else { return .replace }
+            guard lastIsPlaceholder == placeholder, lastHasCustomAttributes == hasCustomAttributes,
+                  let previous = lastRenderedText else { return .replace }
             if let position {
                 guard let lastPosition, lastPosition.generation == position.generation else { return .replace }
                 let trimmed = position.trimmedUTF16 - lastPosition.trimmedUTF16
@@ -266,7 +272,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
             if text == previous {
                 return width == lastWidth && padding == lastPadding ? .unchanged : .layout
             }
-            if text.utf8.starts(with: previous.utf8) {
+            if !hasCustomAttributes, text.utf8.starts(with: previous.utf8) {
                 return .append(String(decoding: text.utf8.dropFirst(previous.utf8.count), as: UTF8.self))
             }
             return .replace

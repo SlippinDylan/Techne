@@ -53,7 +53,9 @@ struct InteractivePathField<TrailingContent: View>: View {
                 .buttonStyle(.plain)
             }
             trailingContent()
-            Button("浏览", action: choose).buttonStyle(.glass)
+            Button("浏览", action: choose)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
         }
         .projectInputFieldSurface(height: height)
         .onDrop(of: [UTType.fileURL.identifier], isTargeted: nil) { providers in

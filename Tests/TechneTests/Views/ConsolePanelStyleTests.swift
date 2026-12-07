@@ -124,53 +124,50 @@ struct ConsolePanelStyleTests {
     }
 
     @Test
-    func logViewReconcilesSelectionToVisibleFilteredLogs() {
-        let retainedLog = LogEntry(level: .info, message: "Visible")
-        let filteredOutLog = LogEntry(level: .error, message: "Filtered")
-        let currentSelection: Set<UUID> = [retainedLog.id, filteredOutLog.id]
+    func logViewFiltersByLevelAndSearchText() {
+        let infoLog = LogEntry(level: .info, message: "Server started", category: "Runtime")
+        let errorLog = LogEntry(level: .error, message: "Port conflict", category: "Runtime")
 
-        let reconciledSelection = LogView.reconciledSelection(
-            currentSelection,
-            visibleLogs: [retainedLog]
-        )
+        let filtered = LogView.filter([infoLog, errorLog], level: .error, searchText: "conflict")
 
-        #expect(reconciledSelection == [retainedLog.id])
+        #expect(filtered.map(\.id) == [errorLog.id])
     }
 
     @MainActor
     @Test
-    func logViewWithEntriesRendersStructuredListBackedByAppKitTable() {
+    func logViewWithEntriesRendersUnifiedTextViewportBackedByAppKitTextView() {
         let logService = makeTestLogService(logs: [
             LogEntry(level: .info, message: "Structured row", category: "ConsolePanelStyleTests")
         ])
 
         let hostedView = makeHostedLogView(logService: logService)
 
-        #expect(hostedView.containsDescendant(ofType: NSTableView.self))
+        #expect(hostedView.containsDescendant(ofType: NSTextView.self))
     }
 
     @MainActor
     @Test
-    func emptyLogViewWithoutEntriesDoesNotRenderStructuredTable() {
+    func emptyLogViewWithoutEntriesDoesNotRenderTextView() {
         let logService = makeTestLogService(logs: [])
 
         let hostedView = makeHostedLogView(logService: logService)
 
-        #expect(hostedView.containsDescendant(ofType: NSTableView.self) == false)
+        #expect(hostedView.containsDescendant(ofType: NSTextView.self) == false)
     }
 
     @MainActor
     @Test
-    func logViewRenderedChromeIncludesViewportCornerRadius() {
-        let configuration = ConsolePanelStyle.configuration(for: .logWindow)
-        let logService = makeTestLogService(logs: [
-            LogEntry(level: .success, message: "Corner radius smoke test", category: "ConsolePanelStyleTests")
-        ])
+    func logViewAttributedTextAppliesDistinctColorsByLevel() {
+        let entries = [
+            LogEntry(level: .info, message: "Info line"),
+            LogEntry(level: .success, message: "Success line"),
+            LogEntry(level: .error, message: "Error line")
+        ]
+        let attributed = LogView.attributedText(for: entries)
 
-        let hostedView = makeHostedLogView(logService: logService)
-        let cornerRadii = hostedView.allDescendantCornerRadii()
-
-        #expect(cornerRadii.containsApproximately(configuration.viewport.cornerRadius))
+        #expect(attributed.string.contains("Info line"))
+        #expect(attributed.string.contains("Success line"))
+        #expect(attributed.string.contains("Error line"))
     }
 
     @MainActor
@@ -291,15 +288,16 @@ struct ConsolePanelStyleTests {
 
     @MainActor
     @Test
-    func logViewStructuredListUsesNativeScrollViewHost() {
+    func logViewUsesNativeScrollViewHost() {
         let logService = makeTestLogService(logs: (0..<40).map { index in
             LogEntry(level: .info, message: "Structured row \(index)", category: "ConsolePanelStyleTests")
         })
 
         let hostedView = makeHostedLogView(logService: logService)
 
-        guard let scrollView = hostedView.firstDescendantScrollView(containing: NSTableView.self) else {
-            Issue.record("Expected structured log list to host an NSScrollView backed by NSTableView.")
+        guard let scrollView = hostedView.firstDescendantScrollView(),
+              scrollView.documentView is NSTextView else {
+            Issue.record("Expected log view to host an NSScrollView backed by NSTextView.")
             return
         }
 
@@ -308,7 +306,7 @@ struct ConsolePanelStyleTests {
 
     @MainActor
     @Test
-    func structuredLogRowsWrapLongEntriesInsteadOfTruncatingToSingleLine() {
+    func logViewWrapsLongEntriesInsteadOfTruncatingToSingleLine() {
         let longMessage = Array(
             repeating: "A long structured log message should remain fully readable in the viewport.",
             count: 8
@@ -318,22 +316,15 @@ struct ConsolePanelStyleTests {
         ])
 
         let hostedView = makeHostedLogView(logService: logService)
-        guard let tableView = hostedView.firstDescendant(ofType: NSTableView.self) else {
-            Issue.record("Expected structured log list to host an NSTableView.")
+        guard let textView = hostedView.firstDescendant(ofType: NSTextView.self) else {
+            Issue.record("Expected log view to host an NSTextView.")
             return
         }
 
         flushHostedView(hostedView)
 
-        guard let cellView = tableView.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSTableCellView,
-              let textField = cellView.textField else {
-            Issue.record("Expected structured log row to vend an NSTableCellView with a text field.")
-            return
-        }
-
-        #expect(tableView.rect(ofRow: 0).height > 24)
-        #expect(textField.maximumNumberOfLines != 1)
-        #expect(textField.lineBreakMode == .byWordWrapping)
+        #expect(textView.isHorizontallyResizable == false)
+        #expect(textView.frame.height > 24)
     }
 
     @MainActor

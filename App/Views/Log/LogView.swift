@@ -5,25 +5,24 @@
 //  Created by SlippinDylan on 2025/12/15.
 //
 
+import AppKit
 import SwiftUI
 
 /// 日志视图
-/// 显示应用中的所有操作日志
+/// 使用与项目终端一致的深色终端视图展示应用日志
 struct LogView: View {
     @Environment(LogService.self) var logService
     @State private var selectedLevel: LogLevel?
     @State private var clearError: ProjectServiceError?
     @State private var confirmsClear = false
     @State private var searchText = ""
-    @State private var selection = Set<UUID>()
-    private let consolePanelConfiguration = ConsolePanelStyle.configuration(for: .logWindow)
 
     private static let terminalBackground = Color(red: 0.09, green: 0.10, blue: 0.12)
 
     var body: some View {
         logViewport
-            .padding(AppConfig.UI.extraLargePadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
             .searchable(text: $searchText, placement: .toolbar, prompt: Text("搜索日志..."))
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -32,17 +31,9 @@ struct LogView: View {
 
                 ToolbarSpacer(.fixed, placement: .primaryAction)
 
-                ToolbarItemGroup(placement: .primaryAction) {
-                    if !selection.isEmpty {
-                        Button(action: copySelectedLogs) {
-                            Label("复制选中", systemImage: "doc.on.doc")
-                                .labelStyle(.iconOnly)
-                        }
-                        .help("复制选中")
-                    }
-
+                ToolbarItem(placement: .primaryAction) {
                     Button(action: copyAllLogs) {
-                        Label("复制所有", systemImage: "doc.on.doc.fill")
+                        Label("复制所有", systemImage: "doc.on.doc")
                             .labelStyle(.iconOnly)
                     }
                     .help("复制所有")
@@ -67,7 +58,6 @@ struct LogView: View {
                 Button("清空日志", role: .destructive) {
                     do throws(ProjectServiceError) {
                         try logService.clearLogs()
-                        selection.removeAll()
                     } catch {
                         clearError = error
                     }
@@ -80,12 +70,6 @@ struct LogView: View {
                 Button("知道了", role: .cancel) {}
             } message: {
                 Text(clearError?.localizedDescription ?? "")
-            }
-            .onAppear {
-                selection = Self.reconciledSelection(selection, visibleLogs: filteredLogs)
-            }
-            .onChange(of: filteredLogIDs) { _, _ in
-                selection = Self.reconciledSelection(selection, visibleLogs: filteredLogs)
             }
     }
 
@@ -120,21 +104,24 @@ struct LogView: View {
     }
 
     private var logViewport: some View {
-        Group {
+        ZStack {
+            Self.terminalBackground
             if filteredLogs.isEmpty {
                 emptyLogViewport
             } else {
-                StructuredLogTableView(logs: filteredLogs, selection: $selection, useDarkAppearance: true)
-                    .padding(6)
+                let attributed = Self.attributedText(for: filteredLogs)
+                ConsoleTextViewport(
+                    text: attributed.string,
+                    attributedContent: attributed,
+                    isPlaceholder: false,
+                    padding: 18,
+                    autoScroll: false,
+                    useDarkAppearance: true
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Self.terminalBackground)
-        .clipShape(RoundedRectangle(cornerRadius: consolePanelConfiguration.viewport.cornerRadius))
-        .overlay(
-            RoundedRectangle(cornerRadius: consolePanelConfiguration.viewport.cornerRadius)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
     }
 
     private var emptyLogViewport: some View {
@@ -153,54 +140,62 @@ struct LogView: View {
                     selectedLevel = nil
                     searchText = ""
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
                 .colorScheme(.dark)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(consolePanelConfiguration.viewport.padding)
     }
 
     private var filteredLogs: [LogEntry] {
-        var logs = logService.logs
+        Self.filter(logService.logs, level: selectedLevel, searchText: searchText)
+    }
 
-        if let level = selectedLevel {
-            logs = logs.filter { $0.level == level }
+    static func filter(_ logs: [LogEntry], level: LogLevel?, searchText: String) -> [LogEntry] {
+        var result = logs
+        if let level {
+            result = result.filter { $0.level == level }
         }
-
         if !searchText.isEmpty {
-            logs = logs.filter {
+            result = result.filter {
                 $0.message.localizedCaseInsensitiveContains(searchText) ||
                 $0.category.localizedCaseInsensitiveContains(searchText)
             }
         }
-
-        return logs
+        return result
     }
 
-    private var filteredLogIDs: [UUID] {
-        filteredLogs.map(\.id)
+    static func attributedText(for logs: [LogEntry]) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        let font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 3
+        for (index, entry) in logs.enumerated() {
+            if index > 0 { result.append(NSAttributedString(string: "\n")) }
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: terminalColor(for: entry.level),
+                .paragraphStyle: paragraph
+            ]
+            result.append(NSAttributedString(string: entry.formattedLine, attributes: attributes))
+        }
+        return result
     }
 
-    private func copySelectedLogs() {
-        let selectedLogs = filteredLogs.filter { selection.contains($0.id) }
-        copyLogs(selectedLogs)
+    private static func terminalColor(for level: LogLevel) -> NSColor {
+        switch level {
+        case .info: NSColor(calibratedRed: 0.92, green: 0.94, blue: 0.96, alpha: 1)
+        case .success: NSColor(calibratedRed: 0.34, green: 0.84, blue: 0.52, alpha: 1)
+        case .warning: NSColor(calibratedRed: 0.98, green: 0.74, blue: 0.25, alpha: 1)
+        case .error: NSColor(calibratedRed: 0.98, green: 0.45, blue: 0.45, alpha: 1)
+        }
     }
 
     private func copyAllLogs() {
-        copyLogs(filteredLogs)
-    }
-
-    private func copyLogs(_ logs: [LogEntry]) {
-        let text = logs.map(\.formattedLine).joined(separator: "\n")
-
+        let text = filteredLogs.map(\.formattedLine).joined(separator: "\n")
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-    }
-
-    static func reconciledSelection(_ currentSelection: Set<UUID>, visibleLogs: [LogEntry]) -> Set<UUID> {
-        let visibleLogIDs = Set(visibleLogs.map(\.id))
-        return currentSelection.intersection(visibleLogIDs)
     }
 }
 

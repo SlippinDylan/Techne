@@ -173,7 +173,8 @@ struct ADBDeployView: View {
                             destructiveTarget = DeploymentTarget(serial: serial, apk: apk.url)
                         }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
                     .tint(.red)
                     .foregroundStyle(canDeploy ? Color.red : Color.red.opacity(0.45))
                     .disabled(!canDeploy)
@@ -182,6 +183,7 @@ struct ADBDeployView: View {
                         Task { await viewModel.deploy() }
                     }
                     .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.capsule)
                     .disabled(!canDeploy)
                 }
 
@@ -212,7 +214,8 @@ struct ADBDeployView: View {
                         copyFeedback = UUID()
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
                 .controlSize(.small)
                 .task(id: copyFeedback) {
                     guard copyFeedback != nil else { return }
@@ -221,7 +224,8 @@ struct ADBDeployView: View {
                 }
 
                 Button("清除日志") { viewModel.clearTerminal() }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
                     .controlSize(.small)
             }
 
