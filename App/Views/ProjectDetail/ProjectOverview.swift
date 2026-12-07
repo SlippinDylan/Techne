@@ -70,8 +70,7 @@ struct ProjectOverview: View {
                         .popover(isPresented: $showingAddressPopover, arrowEdge: .bottom) {
                             if let port = runtime.server?.port {
                                 ProjectBrowserPickerPopover(
-                                    port: port,
-                                    projectPath: project.path,
+                                    target: .project(port: port, projectPath: project.path),
                                     service: browserLaunchService,
                                     onDismiss: { showingAddressPopover = false },
                                     onError: onError
@@ -102,8 +101,7 @@ struct ProjectOverview: View {
                                 .popover(isPresented: $showingNewInstancePopover, arrowEdge: .bottom) {
                                     if let port = runtime.server?.port {
                                         ProjectBrowserPickerPopover(
-                                            port: port,
-                                            projectPath: project.path,
+                                            target: .project(port: port, projectPath: project.path),
                                             service: browserLaunchService,
                                             onDismiss: { showingNewInstancePopover = false },
                                             onError: onError
@@ -149,10 +147,9 @@ struct ProjectOverview: View {
                 .buttonBorderShape(.capsule)
                 .controlSize(.small)
             Button("移除项目", role: .destructive, action: removeProject)
-                .buttonStyle(.glass)
+                .buttonStyle(.glassProminent)
                 .buttonBorderShape(.capsule)
                 .tint(.red)
-                .foregroundStyle(.red)
                 .controlSize(.small)
         }
         .padding(14)
@@ -180,8 +177,9 @@ struct ProjectOverview: View {
                 Spacer(minLength: 0)
                 if project.uncommittedFileCount > 0 {
                     Button("查看对比", action: showDiff)
-                        .buttonStyle(.glass)
+                        .buttonStyle(.glassProminent)
                         .buttonBorderShape(.capsule)
+                        .tint(.accentColor)
                         .controlSize(.small)
                 }
             }

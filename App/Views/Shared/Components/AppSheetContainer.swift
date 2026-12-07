@@ -33,6 +33,7 @@ struct AppSheetContainer<Content: View>: View {
                     Button(primaryTitle, action: primaryAction)
                         .buttonStyle(.glassProminent)
                         .buttonBorderShape(.capsule)
+                        .tint(.accentColor)
                         .keyboardShortcut(.defaultAction)
                         .disabled(primaryDisabled || isBusy)
                 }

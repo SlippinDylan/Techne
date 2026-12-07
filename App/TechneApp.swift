@@ -44,9 +44,9 @@ struct TechneApp: App {
             .environment(browserInstances)
             .environment(launchSettings)
             .environment(mainWindowNavigationCoordinator)
-            .frame(minWidth: 1080, minHeight: 720)
+            .frame(minWidth: 1080, minHeight: 700)
         }
-        .defaultSize(width: 1080, height: 720)
+        .defaultSize(width: 1320, height: 840)
         .windowResizability(.contentMinSize)
         .commands {
             MainWindowNavigationCommands()

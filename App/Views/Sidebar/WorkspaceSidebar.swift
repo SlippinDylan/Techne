@@ -4,20 +4,18 @@ struct WorkspaceSidebar: View {
     let projects: [Project]
     let servers: [UUID: DevServer]
     let pending: Set<UUID>
-    let standaloneInstances: [ChromeInstance]
     let hasBrowser: (Project) -> Bool
     let selection: WorkspaceDestination
     @Binding var query: String
     @Binding var devExpanded: Bool
     @Binding var miniExpanded: Bool
     let loading: Bool
+    let browserLaunchService: BrowserLaunchService
     let select: (WorkspaceDestination) -> Void
     let add: () -> Void
     let refresh: () -> Void
-    let newBrowser: () -> Void
     let onError: (String) -> Void
 
-    @Environment(ChromeDetectionService.self) private var browsers
     @State private var showingBrowsers = false
     @State private var sidebarWidth: CGFloat = 260
 
@@ -83,28 +81,22 @@ struct WorkspaceSidebar: View {
         if compactToolbar {
             Menu {
                 Button("添加项目", systemImage: "plus", action: add)
-                Button(browserButtonLabel, systemImage: "globe") { showingBrowsers = true }
+                Button("新建浏览器实例", systemImage: "globe") { showingBrowsers = true }
                 Button("刷新状态", systemImage: "arrow.clockwise", action: refresh).disabled(loading)
             } label: {
                 Label("项目操作", systemImage: "line.3.horizontal.decrease")
             }
             .menuIndicator(.hidden)
-            .menuIndicator(.hidden)
             .help("项目操作")
-            .popover(isPresented: $showingBrowsers, arrowEdge: .bottom) { browserInstancesPopover }
+            .popover(isPresented: $showingBrowsers, arrowEdge: .bottom) { standaloneBrowserPopover }
         } else {
             Button("添加项目", systemImage: "plus", action: add).help("添加项目")
-            Button { showingBrowsers.toggle() } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "globe")
-                    if !standaloneInstances.isEmpty {
-                        Text(verbatim: String(standaloneInstances.count)).font(.caption2).monospacedDigit()
-                    }
-                }
+            Button("新建浏览器实例", systemImage: "globe") {
+                showingBrowsers.toggle()
             }
-            .accessibilityLabel(Text("运行中的浏览器实例"))
-            .help("运行中的浏览器实例")
-            .popover(isPresented: $showingBrowsers, arrowEdge: .bottom) { browserInstancesPopover }
+            .labelStyle(.iconOnly)
+            .help("新建浏览器实例")
+            .popover(isPresented: $showingBrowsers, arrowEdge: .bottom) { standaloneBrowserPopover }
             Button(action: refresh) {
                 if loading {
                     ProgressView().controlSize(.small)
@@ -119,18 +111,13 @@ struct WorkspaceSidebar: View {
         }
     }
 
-    private var browserInstancesPopover: some View {
-        BrowserInstancesPopover(instances: standaloneInstances, onKill: { instance in
-            Task {
-                do { try await browsers.killInstance(instance) }
-                catch { showingBrowsers = false; onError(error.localizedDescription) }
-            }
-        }, onAdd: { showingBrowsers = false; newBrowser() })
-    }
-
-    private var browserButtonLabel: String {
-        if standaloneInstances.isEmpty { return AppLocalized("运行中的浏览器实例") }
-        return "\(AppLocalized("运行中的浏览器实例")) (\(standaloneInstances.count))"
+    private var standaloneBrowserPopover: some View {
+        ProjectBrowserPickerPopover(
+            target: .standalone,
+            service: browserLaunchService,
+            onDismiss: { showingBrowsers = false },
+            onError: onError
+        )
     }
 
     @ViewBuilder

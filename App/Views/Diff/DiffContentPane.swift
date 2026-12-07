@@ -133,10 +133,11 @@ struct DiffContentPane: View {
         } label: {
             Text("放弃更改")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(canDiscardFile || canDiscardWorkspace ? Color.red : Color.red.opacity(0.45))
+                .foregroundStyle(.white)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(.regular.tint(.red).interactive(), in: .capsule)
+                .opacity(canDiscardFile || canDiscardWorkspace ? 1 : 0.45)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()

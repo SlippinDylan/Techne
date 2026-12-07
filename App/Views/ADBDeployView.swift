@@ -173,10 +173,9 @@ struct ADBDeployView: View {
                             destructiveTarget = DeploymentTarget(serial: serial, apk: apk.url)
                         }
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.glassProminent)
                     .buttonBorderShape(.capsule)
                     .tint(.red)
-                    .foregroundStyle(canDeploy ? Color.red : Color.red.opacity(0.45))
                     .disabled(!canDeploy)
 
                     Button("立即部署", systemImage: "arrow.down.doc.fill") {
@@ -184,6 +183,7 @@ struct ADBDeployView: View {
                     }
                     .buttonStyle(.glassProminent)
                     .buttonBorderShape(.capsule)
+                    .tint(.accentColor)
                     .disabled(!canDeploy)
                 }
 

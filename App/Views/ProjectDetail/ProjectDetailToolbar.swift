@@ -58,8 +58,7 @@ struct ProjectDetailToolbar: ToolbarContent {
                     .help("在浏览器打开")
                     .popover(isPresented: $showingBrowserPopover, arrowEdge: .bottom) {
                         ProjectBrowserPickerPopover(
-                            port: serverPort,
-                            projectPath: project.path,
+                            target: .project(port: serverPort, projectPath: project.path),
                             service: browserLaunchService,
                             onDismiss: { showingBrowserPopover = false },
                             onError: onError
@@ -101,7 +100,7 @@ struct ProjectDetailToolbar: ToolbarContent {
                             .font(.callout.weight(selected ? .semibold : .regular))
                             .foregroundStyle(selected ? .primary : .secondary)
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
+                            .frame(minHeight: 30)
                             .background {
                                 if selected {
                                     Capsule()
@@ -116,6 +115,7 @@ struct ProjectDetailToolbar: ToolbarContent {
                 }
             }
             .padding(3)
+            .frame(height: 36)
             .glassEffect(.regular.interactive(), in: .capsule)
         }
     }

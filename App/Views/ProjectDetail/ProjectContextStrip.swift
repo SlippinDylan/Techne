@@ -44,8 +44,7 @@ struct ProjectContextStrip: View {
             .popover(isPresented: $showingBrowserPopover, arrowEdge: .bottom) {
                 if let port = runtime.server?.port {
                     ProjectBrowserPickerPopover(
-                        port: port,
-                        projectPath: project.path,
+                        target: .project(port: port, projectPath: project.path),
                         service: browserLaunchService,
                         onDismiss: { showingBrowserPopover = false },
                         onError: onError

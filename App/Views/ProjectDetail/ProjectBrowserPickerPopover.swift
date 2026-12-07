@@ -1,8 +1,12 @@
 import SwiftUI
 
 struct ProjectBrowserPickerPopover: View {
-    let port: Int
-    let projectPath: String
+    enum Target: Hashable {
+        case project(port: Int, projectPath: String)
+        case standalone
+    }
+
+    let target: Target
     let service: BrowserLaunchService
     let onDismiss: () -> Void
     let onError: (String) -> Void
@@ -53,13 +57,23 @@ struct ProjectBrowserPickerPopover: View {
     private func launch(_ browser: Browser) {
         guard launchingID == nil else { return }
         launchingID = browser.id
-        let request = BrowserLaunchRequest.devServer(
-            browser: browser,
-            port: port,
-            projectPath: projectPath,
-            shouldOpenURL: true,
-            launchSource: "project-detail"
-        )
+        let request: BrowserLaunchRequest
+        switch target {
+        case .project(let port, let projectPath):
+            request = .devServer(
+                browser: browser,
+                port: port,
+                projectPath: projectPath,
+                shouldOpenURL: true,
+                launchSource: "project-detail"
+            )
+        case .standalone:
+            request = .manual(
+                browser: browser,
+                url: nil,
+                launchSource: "sidebar-standalone"
+            )
+        }
         Task {
             switch await service.launchBrowser(request) {
             case .success(let pid):

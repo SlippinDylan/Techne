@@ -24,7 +24,6 @@ struct ContentView: View {
 
     private enum ProjectSheet: Hashable, Identifiable {
         case add(ProjectType)
-        case browser(BrowserLaunchMode)
         var id: Self { self }
     }
 
@@ -44,12 +43,6 @@ struct ContentView: View {
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    private var standaloneInstances: [ChromeInstance] {
-        chrome.instances.filter { instance in
-            !projectService.projects.contains { instance.belongs(to: $0, server: relatedServers[$0.id]) }
-        }
-    }
-
     private func hasBrowser(for project: Project) -> Bool {
         chrome.instances.contains { $0.belongs(to: project, server: relatedServers[project.id]) }
     }
@@ -59,11 +52,12 @@ struct ContentView: View {
         let selection = displayedDestination(in: visible)
         NavigationSplitView {
             WorkspaceSidebar(projects: visible, servers: relatedServers, pending: projectService.projectsWithPendingOperations,
-                             standaloneInstances: standaloneInstances, hasBrowser: hasBrowser(for:),
+                             hasBrowser: hasBrowser(for:),
                              selection: pendingMenuGroup.map(WorkspaceDestination.page) ?? destination, query: $query, devExpanded: expansion($devExpanded),
                              miniExpanded: expansion($miniExpanded), loading: projectService.isLoading || chrome.isLoading || detection.isLoading,
+                             browserLaunchService: browserLaunchService,
                              select: select, add: { sheet = .add(selection.projectType ?? .devServer) },
-                             refresh: refresh, newBrowser: { sheet = .browser(.manual) }, onError: { errorMessage = $0 })
+                             refresh: refresh, onError: { errorMessage = $0 })
         } detail: {
             VStack(spacing: 0) {
                 if let error = projectService.persistenceError {
@@ -109,8 +103,6 @@ struct ContentView: View {
                     }
                     return result
                 }
-            case .browser(let mode):
-                BrowserLaunchSheet(target: mode, service: browserLaunchService).environment(browsers)
             }
         }
         .alert("错误", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
@@ -146,8 +138,9 @@ struct ContentView: View {
                     Label(AppLocalized(item == .devEnvironment ? "暂无开发项目" : "暂无小程序项目"), systemImage: "folder")
                 } actions: {
                     Button("添加项目") { sheet = .add(item == .devEnvironment ? .devServer : .miniApp) }
-                        .buttonStyle(.glass)
+                        .buttonStyle(.glassProminent)
                         .buttonBorderShape(.capsule)
+                        .tint(.accentColor)
                 }
             }
         case .adbDeploy: ADBDeployView(viewModel: adb)

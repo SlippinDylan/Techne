@@ -46,8 +46,9 @@ struct AboutView: View {
                 Button("检查更新…") {
                     updateController.checkForUpdates()
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.glassProminent)
                 .buttonBorderShape(.capsule)
+                .tint(.accentColor)
                 .disabled(!updateController.canCheckForUpdates)
                 .padding(.bottom, AppConfig.UI.mediumSpacing)
 
