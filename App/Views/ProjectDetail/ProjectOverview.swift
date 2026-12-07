@@ -7,34 +7,50 @@ struct ProjectOverview: View {
     let repository: ProjectRepositoryInfo?
     let repositoryError: String?
     let readingRepository: Bool
+    let pathExists: Bool
     let instances: [ChromeInstance]
     let canDiscard: Bool
     let weChatInstalled: Bool
-    let launchBrowser: () -> Void
+    let browserLaunchService: BrowserLaunchService
     let closeInstance: (ChromeInstance) -> Void
     let openTerminal: () -> Void
+    let recheckPath: () -> Void
+    let removeProject: () -> Void
     let discard: () -> Void
+    let onError: (String) -> Void
 
     @State private var commandsExpanded = false
+    @State private var showingAddressPopover = false
+    @State private var showingNewInstancePopover = false
 
     private var project: Project { runtime.project }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                if !pathExists {
+                    missingPathBanner
+                }
+
                 groupCard("detail.project") {
                     row(AppLocalized("完整路径")) {
-                        Text(project.path).textSelection(.enabled)
+                        Text(project.path)
+                            .foregroundStyle(pathExists ? .primary : .secondary)
+                            .textSelection(.enabled)
                         Spacer(minLength: 0)
                         copyButton(project.path)
                         Button("在访达中打开", systemImage: "folder") {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
                         }
-                        .labelStyle(.iconOnly).help("在访达中打开")
+                        .labelStyle(.iconOnly)
+                        .help("在访达中打开")
+                        .disabled(!pathExists)
                         Button("在终端打开", systemImage: "terminal", action: openTerminal)
-                            .labelStyle(.iconOnly).help("在终端打开")
+                            .labelStyle(.iconOnly)
+                            .help("在终端打开")
+                            .disabled(!pathExists)
                     }
-                    if let root = workspaceRoot, root != project.path {
+                    if pathExists, let root = workspaceRoot, root != project.path {
                         rowDivider
                         row(AppLocalized("工作区根目录")) { Text(root).textSelection(.enabled) }
                     }
@@ -42,55 +58,74 @@ struct ProjectOverview: View {
                     row(AppLocalized("项目类型")) { Text(runtime.profile) }
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(AppLocalized("detail.runtime"))
-                            .font(.caption.weight(.semibold))
-                            .tracking(0.8)
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                        if project.type == .devServer {
-                            Button("新建实例", systemImage: "plus", action: launchBrowser)
-                                .font(.caption.weight(.medium))
-                                .controlSize(.small)
-                                .disabled(runtime.server == nil)
+                groupCard("detail.runtime") {
+                    row(AppLocalized("运行状态")) {
+                        Circle().fill(runtime.running ? Color.green : .secondary).frame(width: 7, height: 7)
+                        Text(runtime.status)
+                    }
+                    rowDivider
+                    row(AppLocalized("PID")) { Text(runtime.pid.map { String($0) } ?? "–").textSelection(.enabled) }
+                    rowDivider
+                    row(AppLocalized("监听地址")) {
+                        Button(runtime.address) {
+                            if runtime.server != nil { showingAddressPopover.toggle() }
+                        }
+                        .disabled(runtime.server == nil || !pathExists)
+                        .foregroundStyle(runtime.server == nil || !pathExists ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                        .popover(isPresented: $showingAddressPopover) {
+                            if let port = runtime.server?.port {
+                                ProjectBrowserPickerPopover(
+                                    port: port,
+                                    projectPath: project.path,
+                                    service: browserLaunchService,
+                                    onDismiss: { showingAddressPopover = false },
+                                    onError: onError
+                                )
+                            }
                         }
                     }
-                    surfaceCard {
-                        row(AppLocalized("运行状态")) {
-                            Circle().fill(runtime.running ? Color.green : .secondary).frame(width: 7, height: 7)
-                            Text(runtime.status)
-                        }
-                        rowDivider
-                        row(AppLocalized("PID")) { Text(runtime.pid.map { String($0) } ?? "–").textSelection(.enabled) }
-                        rowDivider
-                        row(AppLocalized("监听地址")) {
-                            Button(runtime.address, action: launchBrowser)
-                                .disabled(runtime.server == nil)
-                                .foregroundStyle(runtime.server == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
-                        }
-                        rowDivider
-                        if project.type == .devServer {
-                            row(AppLocalized("浏览器实例")) {
-                                if instances.isEmpty {
-                                    Text("暂无运行中的实例")
-                                        .foregroundStyle(.secondary)
-                                } else {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        ForEach(instances) { instance in
-                                            BrowserInstanceRow(instance: instance, onKill: { closeInstance(instance) }, compact: true)
+                    rowDivider
+                    if project.type == .devServer {
+                        row(AppLocalized("浏览器实例")) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    if instances.isEmpty {
+                                        Text("暂无运行中的实例")
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 0)
+                                    Button("新建实例", systemImage: "plus") {
+                                        showingNewInstancePopover.toggle()
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    .disabled(runtime.server == nil || !pathExists)
+                                    .popover(isPresented: $showingNewInstancePopover) {
+                                        if let port = runtime.server?.port {
+                                            ProjectBrowserPickerPopover(
+                                                port: port,
+                                                projectPath: project.path,
+                                                service: browserLaunchService,
+                                                onDismiss: { showingNewInstancePopover = false },
+                                                onError: onError
+                                            )
                                         }
                                     }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                ForEach(instances) { instance in
+                                    BrowserInstanceRow(instance: instance, onKill: { closeInstance(instance) }, compact: true)
                                 }
                             }
-                        } else {
-                            row(AppLocalized("微信工具")) { Text(AppLocalized(weChatInstalled ? "wechat.tools_detected" : "wechat.tools_missing")) }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                    } else {
+                        row(AppLocalized("微信工具")) { Text(AppLocalized(weChatInstalled ? "wechat.tools_detected" : "wechat.tools_missing")) }
                     }
                 }
 
-                groupCard("detail.repository") { repositoryRows }
+                if pathExists {
+                    groupCard("detail.repository") { repositoryRows }
+                }
 
                 collapsibleCommandsCard
             }
@@ -99,6 +134,34 @@ struct ProjectOverview: View {
         }
         .buttonStyle(.borderless)
         .monospacedDigit()
+    }
+
+    private var missingPathBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.title3)
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("项目路径不存在")
+                    .font(.callout.weight(.semibold))
+                Text("该目录可能已被移动、重命名或删除，无法启动服务或读取变更。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("重新检查", action: recheckPath)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            Button("移除项目", role: .destructive, action: removeProject)
+                .buttonStyle(.bordered)
+                .tint(.red)
+                .foregroundStyle(.red)
+                .controlSize(.small)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.orange.opacity(0.25)))
     }
 
     @ViewBuilder private var repositoryRows: some View {

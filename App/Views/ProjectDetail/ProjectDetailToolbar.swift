@@ -4,14 +4,19 @@ struct ProjectDetailToolbar: ToolbarContent {
     let project: Project
     let running: Bool
     let busy: Bool
+    let pathExists: Bool
     let canOpenBrowser: Bool
+    let serverPort: Int?
+    let browserLaunchService: BrowserLaunchService
     @Binding var tab: ProjectDetailTab
     let start: () -> Void
     let stop: () -> Void
     let restart: () -> Void
-    let browser: () -> Void
     let resetWatcher: () -> Void
     let remove: () -> Void
+    let onError: (String) -> Void
+
+    @State private var showingBrowserPopover = false
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
@@ -20,12 +25,14 @@ struct ProjectDetailToolbar: ToolbarContent {
                     .font(.headline)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                ClickablePathLabel(path: project.path)
+                ClickablePathLabel(path: project.path, pathExists: pathExists)
             }
             .padding(.leading, 10)
             .frame(maxWidth: 280, alignment: .leading)
         }
         .sharedBackgroundVisibility(.hidden)
+
+        ToolbarSpacer(.flexible)
 
         ToolbarItemGroup(placement: .primaryAction) {
             Picker("项目视图", selection: $tab) {
@@ -46,16 +53,29 @@ struct ProjectDetailToolbar: ToolbarContent {
                     .frame(width: 28, height: 28)
             } else if running {
                 action("停止", "stop.fill", stop)
-                action("重新启动", "arrow.clockwise", restart)
-                if project.type == .devServer, canOpenBrowser {
-                    action("在浏览器打开", "globe", browser)
+                action("重新启动", "arrow.clockwise", restart).disabled(!pathExists)
+                if project.type == .devServer, canOpenBrowser, let serverPort {
+                    Button("在浏览器打开", systemImage: "globe") {
+                        showingBrowserPopover.toggle()
+                    }
+                    .labelStyle(.iconOnly)
+                    .help("在浏览器打开")
+                    .popover(isPresented: $showingBrowserPopover) {
+                        ProjectBrowserPickerPopover(
+                            port: serverPort,
+                            projectPath: project.path,
+                            service: browserLaunchService,
+                            onDismiss: { showingBrowserPopover = false },
+                            onError: onError
+                        )
+                    }
                 } else if project.type == .miniApp {
-                    action("重置微信监听", "arrow.trianglehead.2.clockwise", resetWatcher)
+                    action("重置微信监听", "arrow.trianglehead.2.clockwise", resetWatcher).disabled(!pathExists)
                 }
             } else {
-                action("启动", "play.fill", start)
+                action("启动", "play.fill", start).disabled(!pathExists)
                 if project.type == .miniApp {
-                    action("重置微信监听", "arrow.trianglehead.2.clockwise", resetWatcher)
+                    action("重置微信监听", "arrow.trianglehead.2.clockwise", resetWatcher).disabled(!pathExists)
                 }
             }
         }

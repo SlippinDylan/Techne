@@ -14,8 +14,8 @@ enum SidebarItem: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .devEnvironment: return "pc"
-        case .miniApp: return "app.badge"
+        case .devEnvironment: return "macwindow"
+        case .miniApp: return "bubble.left.and.text.bubble.right"
         case .adbDeploy: return "iphone.gen3"
         case .settings: return "gearshape"
         case .logs: return "doc.text"

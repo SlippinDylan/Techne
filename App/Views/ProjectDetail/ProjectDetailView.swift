@@ -5,7 +5,7 @@ struct ProjectDetailView: View {
     let server: DevServer?
     let weChatInstalled: Bool
     let refreshRevision: Int
-    let onBrowser: (BrowserLaunchMode) -> Void
+    let browserLaunchService: BrowserLaunchService
     let onError: (String) -> Void
 
     @Environment(ProjectService.self) private var service
@@ -13,6 +13,8 @@ struct ProjectDetailView: View {
     @AppStorage("workspace.detailTab") private var tab = ProjectDetailTab.overview
     @State private var confirmRemoval = false
     @State private var confirmDiscard = false
+    @State private var pathExists = true
+    @State private var manualRecheck = 0
     @State private var repository: ProjectRepositoryInfo?
     @State private var hasDiscardableChanges = false
     @State private var repositoryError: String?
@@ -22,11 +24,12 @@ struct ProjectDetailView: View {
     private struct MetadataRequest: Equatable {
         let path: String
         let revision: Int
+        let recheck: Int
     }
 
     private var runtime: ProjectRuntimeSummary { ProjectRuntimeSummary(project: project, server: server) }
     private var busy: Bool { project.transitionState != .idle || service.projectsWithPendingOperations.contains(project.id) }
-    private var canDiscard: Bool { repository != nil && hasDiscardableChanges && !busy }
+    private var canDiscard: Bool { pathExists && repository != nil && hasDiscardableChanges && !busy }
 
     private var relatedInstances: [ChromeInstance] {
         chrome.instances.filter { instance in
@@ -37,44 +40,59 @@ struct ProjectDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ProjectContextStrip(runtime: runtime, repository: repository, busy: busy, openAddress: launchBrowser,
-                                showDiff: { tab = .diff }, switchMode: { mode in
+            ProjectContextStrip(runtime: runtime, repository: repository, pathExists: pathExists, busy: busy,
+                                browserLaunchService: browserLaunchService, showDiff: { tab = .diff },
+                                switchMode: { mode in
                 perform { await service.switchStartupMode(for: project, to: mode) }
             }, switchBranch: { branch in
                 perform { await service.switchBranch(at: project.path, to: branch, autoStart: project.type == .devServer) }
-            })
-            Divider()
+            }, onError: onError)
+            Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
             switch tab {
             case .overview:
                 ProjectOverview(runtime: runtime, workspaceRoot: workspaceRoot, repository: repository,
                                 repositoryError: repositoryError, readingRepository: readingRepository,
-                                instances: relatedInstances, canDiscard: canDiscard, weChatInstalled: weChatInstalled,
-                                launchBrowser: launchBrowser, closeInstance: closeInstance,
+                                pathExists: pathExists, instances: relatedInstances, canDiscard: canDiscard,
+                                weChatInstalled: weChatInstalled, browserLaunchService: browserLaunchService,
+                                closeInstance: closeInstance,
                                 openTerminal: { openProjectTerminal(at: project.path, onError: onError) },
-                                discard: { confirmDiscard = true })
+                                recheckPath: { manualRecheck += 1; service.refreshProjectStatusAsync(at: project.path) },
+                                removeProject: { confirmRemoval = true },
+                                discard: { confirmDiscard = true },
+                                onError: onError)
             case .terminal:
                 ProjectTerminalView(runtime: runtime,
                                     openTerminal: { openProjectTerminal(at: project.path, onError: onError) })
             case .diff:
-                ProjectDiffView(project: project, refreshRevision: refreshRevision, busy: busy,
-                                canDiscardWorkspace: canDiscard, discardWorkspace: discardWorkingTree)
+                ProjectDiffView(project: project, refreshRevision: refreshRevision + manualRecheck, busy: busy,
+                                canDiscardWorkspace: canDiscard, discardWorkspace: {
+                    perform {
+                        let result = await service.discardChanges(at: project.path)
+                        service.refreshProjectStatusAsync(at: project.path)
+                        return result
+                    }
+                })
             }
         }
         .navigationTitle(project.name)
         .toolbar(removing: .title)
         .toolbar {
-            ProjectDetailToolbar(project: project, running: runtime.running, busy: busy, canOpenBrowser: server != nil,
-                                 tab: $tab, start: { perform { await service.replaceAndStartServer(for: project) } },
+            ProjectDetailToolbar(project: project, running: runtime.running, busy: busy, pathExists: pathExists,
+                                 canOpenBrowser: server != nil, serverPort: server?.port,
+                                 browserLaunchService: browserLaunchService, tab: $tab,
+                                 start: { perform { await service.replaceAndStartServer(for: project) } },
                                  stop: { perform { await service.stopServer(for: project) } },
                                  restart: { perform { await service.restartServer(for: project) } },
-                                 browser: launchBrowser, resetWatcher: { perform { await service.resetMiniAppFileWatching(for: project) } },
-                                 remove: { confirmRemoval = true })
+                                 resetWatcher: { perform { await service.resetMiniAppFileWatching(for: project) } },
+                                 remove: { confirmRemoval = true }, onError: onError)
         }
         .focusedSceneValue(\.projectDetailTab, $tab)
-        .task(id: MetadataRequest(path: project.path, revision: refreshRevision)) { await readMetadata() }
-        .task(id: MetadataRequest(path: project.path, revision: project.gitStatusRevision)) {
+        .task(id: MetadataRequest(path: project.path, revision: refreshRevision, recheck: manualRecheck)) {
+            await readMetadata()
+        }
+        .task(id: MetadataRequest(path: project.path, revision: project.gitStatusRevision, recheck: manualRecheck)) {
             hasDiscardableChanges = false
-            guard project.uncommittedFileCount > 0 else { return }
+            guard pathExists, project.uncommittedFileCount > 0 else { return }
             do {
                 let changes = try await GitService.shared.discardableChanges(at: project.path)
                 if !Task.isCancelled { hasDiscardableChanges = !changes.isEmpty }
@@ -93,22 +111,29 @@ struct ProjectDetailView: View {
         .alert("detail.discard_project_changes", isPresented: $confirmDiscard) {
             Button("取消", role: .cancel) {}
             Button("detail.discard_project_changes", role: .destructive) {
-                discardWorkingTree()
+                perform {
+                    let result = await service.discardChanges(at: project.path)
+                    service.refreshProjectStatusAsync(at: project.path)
+                    return result
+                }
             }
         } message: {
             Text("detail.discard_confirmation")
         }
     }
 
-    private func discardWorkingTree() {
-        perform {
-            let result = await service.discardChanges(at: project.path)
-            service.refreshProjectStatusAsync(at: project.path)
-            return result
-        }
-    }
-
     private func readMetadata() async {
+        let exists = FileManager.default.fileExists(atPath: project.path)
+        guard !Task.isCancelled else { return }
+        pathExists = exists
+        guard exists else {
+            workspaceRoot = nil
+            repository = nil
+            repositoryError = nil
+            readingRepository = false
+            return
+        }
+        readingRepository = true
         let root = await Self.root(at: project.path)
         guard !Task.isCancelled else { return }
         workspaceRoot = root
@@ -131,10 +156,6 @@ struct ProjectDetailView: View {
 
     private func perform(_ action: @escaping @MainActor () async -> Result<Void, ProjectServiceError>) {
         Task { if case let .failure(error) = await action() { onError(error.localizedDescription) } }
-    }
-
-    private func launchBrowser() {
-        if let server { onBrowser(.project(port: server.port, path: project.path)) }
     }
 
     private func closeInstance(_ instance: ChromeInstance) {

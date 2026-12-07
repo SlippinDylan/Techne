@@ -3,13 +3,17 @@ import SwiftUI
 struct ProjectContextStrip: View {
     let runtime: ProjectRuntimeSummary
     let repository: ProjectRepositoryInfo?
+    let pathExists: Bool
     let busy: Bool
-    let openAddress: () -> Void
+    let browserLaunchService: BrowserLaunchService
     let showDiff: () -> Void
     let switchMode: (String) -> Void
     let switchBranch: (String) -> Void
+    let onError: (String) -> Void
+
     @State private var branches = BranchPickerViewModel(projectPath: "", currentBranch: "")
     @State private var showingBranches = false
+    @State private var showingBrowserPopover = false
     @State private var copyFeedback: UUID?
     private var project: Project { runtime.project }
 
@@ -20,24 +24,44 @@ struct ProjectContextStrip: View {
                 .padding(.horizontal, 8).padding(.vertical, 3)
                 .background(.quaternary, in: Capsule())
                 .help(runtime.profile)
-            if !project.availableStartupModes.isEmpty {
-                StartupModePicker(modes: project.availableStartupModes, selectedModeID: project.selectedStartupModeID,
-                                  isDisabled: busy, onSelect: switchMode)
-            }
-            if let repository {
-                branchButton(repository)
+            if !pathExists {
+                Label("路径不存在", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            } else {
+                if !project.availableStartupModes.isEmpty {
+                    StartupModePicker(modes: project.availableStartupModes, selectedModeID: project.selectedStartupModeID,
+                                      isDisabled: busy, onSelect: switchMode)
+                }
+                if let repository {
+                    branchButton(repository)
+                }
             }
             Divider().frame(height: 14)
-            Button(runtime.address, action: openAddress)
-                .disabled(runtime.server == nil)
-                .foregroundStyle(runtime.server == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+            Button(runtime.address) {
+                if runtime.server != nil { showingBrowserPopover.toggle() }
+            }
+            .disabled(runtime.server == nil || !pathExists)
+            .foregroundStyle(runtime.server == nil || !pathExists ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+            .popover(isPresented: $showingBrowserPopover) {
+                if let port = runtime.server?.port {
+                    ProjectBrowserPickerPopover(
+                        port: port,
+                        projectPath: project.path,
+                        service: browserLaunchService,
+                        onDismiss: { showingBrowserPopover = false },
+                        onError: onError
+                    )
+                }
+            }
+
             Button {
                 if let pid = runtime.pid, copyProjectText(String(pid)) { copyFeedback = UUID() }
             } label: {
                 Text(copyFeedback == nil ? "# " + runtime.pidLabel : AppLocalized("已复制"))
             }
             .disabled(runtime.pid == nil)
-            if repository != nil {
+
+            if pathExists, repository != nil {
                 Button(action: showDiff) {
                     HStack(spacing: 5) {
                         if project.uncommittedFileCount > 0 { Circle().fill(.orange).frame(width: 5, height: 5) }

@@ -26,8 +26,8 @@ struct WorkspaceSidebar: View {
             searchField
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    group(.devServer, icon: "pc", expanded: $devExpanded)
-                    group(.miniApp, icon: "app.badge", expanded: $miniExpanded)
+                    group(.devServer, icon: "macwindow", expanded: $devExpanded)
+                    group(.miniApp, icon: "bubble.left.and.text.bubble.right", expanded: $miniExpanded)
                     Divider().padding(.vertical, 6).padding(.horizontal, 6)
                     pageRow(.adbDeploy)
                 }
@@ -209,7 +209,7 @@ private struct SidebarProjectRow: View {
 
     var body: some View {
         SidebarSelectableRow(selected: selected, leadingInset: 26, action: action) {
-            Image(systemName: type == .devServer ? "folder" : "app.badge")
+            Image(systemName: type == .devServer ? "macwindow" : "bubble.left.and.text.bubble.right")
                 .frame(width: 16, alignment: .center)
                 .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
             Text(project.name)

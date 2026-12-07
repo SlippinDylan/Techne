@@ -67,7 +67,7 @@ struct ContentView: View {
                     } actions: { Button("清除搜索") { query = "" } }
                 } else if case let .project(id, _) = selection, let project = visible.first(where: { $0.id == id }) {
                     ProjectDetailView(project: project, server: relatedServers[id], weChatInstalled: weChatInstalled,
-                                      refreshRevision: refreshRevision, onBrowser: { sheet = .browser($0) },
+                                      refreshRevision: refreshRevision, browserLaunchService: browserLaunchService,
                                       onError: { errorMessage = $0 })
                         .id(project.id)
                 } else if case let .page(item) = selection {

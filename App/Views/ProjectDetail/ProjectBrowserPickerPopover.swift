@@ -1,0 +1,127 @@
+import SwiftUI
+
+struct ProjectBrowserPickerPopover: View {
+    let port: Int
+    let projectPath: String
+    let service: BrowserLaunchService
+    let onDismiss: () -> Void
+    let onError: (String) -> Void
+
+    @Environment(BrowserDetectionService.self) private var detection
+    @State private var launchingID: Browser.ID?
+    @State private var loaded = false
+
+    private var browsers: [Browser] { detection.installedBrowsers }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("选择浏览器")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.top, 2)
+
+            if !loaded {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+            } else if browsers.isEmpty {
+                Text("当前 Mac 上未检测到可启动的受支持浏览器")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(10)
+            } else {
+                ForEach(browsers) { browser in
+                    BrowserPopoverRow(
+                        browser: browser,
+                        launching: launchingID == browser.id,
+                        disabled: launchingID != nil,
+                        action: { launch(browser) }
+                    )
+                }
+            }
+        }
+        .padding(8)
+        .frame(width: 240, alignment: .leading)
+        .task {
+            detection.refresh()
+            loaded = true
+        }
+    }
+
+    private func launch(_ browser: Browser) {
+        guard launchingID == nil else { return }
+        launchingID = browser.id
+        let request = BrowserLaunchRequest.devServer(
+            browser: browser,
+            port: port,
+            projectPath: projectPath,
+            shouldOpenURL: true,
+            launchSource: "project-detail"
+        )
+        Task {
+            switch await service.launchBrowser(request) {
+            case .success(let pid):
+                LogService.shared.success(
+                    AppLocalizedFormat("成功启动浏览器实例 (PID: %lld)", Int64(pid)),
+                    category: AppLocalized("浏览器")
+                )
+                onDismiss()
+            case .failure(let error):
+                LogService.shared.error(
+                    AppLocalizedFormat("启动浏览器失败: %@", error.localizedDescription),
+                    category: AppLocalized("浏览器")
+                )
+                launchingID = nil
+                onDismiss()
+                onError(error.localizedDescription)
+            }
+        }
+    }
+}
+
+private struct BrowserPopoverRow: View {
+    let browser: Browser
+    let launching: Bool
+    let disabled: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                if let icon = browser.appIcon {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 20, height: 20)
+                } else {
+                    Image(systemName: "globe")
+                        .frame(width: 20, height: 20)
+                }
+                Text(browser.displayName)
+                    .font(.callout)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if launching {
+                    ProgressView().controlSize(.mini)
+                } else if browser.isDefault {
+                    Text("默认")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.quaternary, in: Capsule())
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(hovered ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .onHover { hovered = $0 }
+    }
+}
