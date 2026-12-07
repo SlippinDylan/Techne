@@ -17,6 +17,7 @@ struct ProjectDetailToolbar: ToolbarContent {
     let onError: (String) -> Void
 
     @State private var showingBrowserPopover = false
+    @Namespace private var tabNamespace
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
@@ -34,15 +35,10 @@ struct ProjectDetailToolbar: ToolbarContent {
 
         ToolbarSpacer(.flexible)
 
-        ToolbarItemGroup(placement: .primaryAction) {
-            Picker("项目视图", selection: $tab) {
-                ForEach(ProjectDetailTab.allCases, id: \.self) { item in
-                    Text(item.title(fileCount: project.uncommittedFileCount)).tag(item)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+        ToolbarItem(placement: .primaryAction) {
+            tabSwitcher
         }
+        .sharedBackgroundVisibility(.hidden)
 
         ToolbarSpacer(.fixed, placement: .primaryAction)
 
@@ -60,7 +56,7 @@ struct ProjectDetailToolbar: ToolbarContent {
                     }
                     .labelStyle(.iconOnly)
                     .help("在浏览器打开")
-                    .popover(isPresented: $showingBrowserPopover) {
+                    .popover(isPresented: $showingBrowserPopover, arrowEdge: .bottom) {
                         ProjectBrowserPickerPopover(
                             port: serverPort,
                             projectPath: project.path,
@@ -90,6 +86,37 @@ struct ProjectDetailToolbar: ToolbarContent {
             .accessibilityLabel(Text("移除项目"))
             .help("移除项目")
             .disabled(busy)
+        }
+    }
+
+    private var tabSwitcher: some View {
+        GlassEffectContainer(spacing: 4) {
+            HStack(spacing: 2) {
+                ForEach(ProjectDetailTab.allCases, id: \.self) { item in
+                    let selected = tab == item
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) { tab = item }
+                    } label: {
+                        Text(item.title(fileCount: project.uncommittedFileCount))
+                            .font(.callout.weight(selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? .primary : .secondary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5)
+                            .background {
+                                if selected {
+                                    Capsule()
+                                        .fill(Color.primary.opacity(0.11))
+                                        .matchedGeometryEffect(id: "projectDetailTab", in: tabNamespace)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                }
+            }
+            .padding(3)
+            .glassEffect(.regular.interactive(), in: .capsule)
         }
     }
 

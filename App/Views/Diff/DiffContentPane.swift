@@ -21,14 +21,10 @@ struct DiffContentPane: View {
                 DiffStatusBadge(status: change.status)
                 let path = change.oldPath.map { "\($0) → \(change.path)" } ?? change.path
                 Text(verbatim: path).lineLimit(1).truncationMode(.middle).help(path)
-                Button("diff.copy_path", systemImage: "doc.on.doc") { copyProjectText(url.path) }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help("diff.copy_path")
-                Button("在访达中打开", systemImage: "folder", action: reveal)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help("在访达中打开")
+                HoverIconButton(titleKey: "diff.copy_path", systemImage: "doc.on.doc") {
+                    copyProjectText(url.path)
+                }
+                HoverIconButton(titleKey: "在访达中打开", systemImage: "folder", action: reveal)
                 Spacer(minLength: 0)
                 viewModeToggle
                 discardMenu
@@ -47,13 +43,19 @@ struct DiffContentPane: View {
                     Label(error, systemImage: "exclamationmark.triangle")
                     Spacer()
                     Button("diff.retry", action: retry)
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
                 }
                 .font(.callout).padding(8)
             }
             if let error, content == nil {
                 ContentUnavailableView {
                     Label("diff.load_failed", systemImage: "exclamationmark.triangle")
-                } description: { Text(error).textSelection(.enabled) } actions: { Button("diff.retry", action: retry) }
+                } description: { Text(error).textSelection(.enabled) } actions: {
+                    Button("diff.retry", action: retry)
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
+                }
             } else {
                 switch content {
                 case .text(let hunks): DiffCodeViewport(hunks: hunks, mode: mode)
@@ -67,7 +69,11 @@ struct DiffContentPane: View {
                             if let bytes { Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)) }
                             if let lines { Text(AppLocalizedFormat("diff.lines_at_least", Int64(lines))) }
                         }
-                    } actions: { Button("在访达中打开", action: reveal) }
+                    } actions: {
+                        Button("在访达中打开", action: reveal)
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.capsule)
+                    }
                 case .unsupportedFile: notice("diff.embedded_repository", icon: "folder")
                 case let .submodule(pointer, dirty):
                     ContentUnavailableView {
@@ -128,9 +134,9 @@ struct DiffContentPane: View {
             Text("放弃更改")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(canDiscardFile || canDiscardWorkspace ? Color.red : Color.red.opacity(0.45))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(Color.red.opacity(canDiscardFile || canDiscardWorkspace ? 0.10 : 0.04), in: Capsule())
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .glassEffect(.regular.interactive(), in: .capsule)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -150,6 +156,10 @@ struct DiffContentPane: View {
     private func notice(_ key: String, icon: String) -> some View {
         ContentUnavailableView {
             Label(AppLocalized(key), systemImage: icon)
-        } actions: { Button("在访达中打开", action: reveal) }
+        } actions: {
+            Button("在访达中打开", action: reveal)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+        }
     }
 }

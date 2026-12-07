@@ -10517,6 +10517,28 @@
         }
       }
     },
+    "暂无独立的浏览器实例": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Standalone Browser Instances"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无独立的浏览器实例"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暫無獨立的瀏覽器執行個體"
+          }
+        }
+      }
+    },
     "ADB 工具异常": {
       "localizations": {
         "en": {

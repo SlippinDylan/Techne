@@ -9,14 +9,13 @@ struct ProjectOverview: View {
     let readingRepository: Bool
     let pathExists: Bool
     let instances: [ChromeInstance]
-    let canDiscard: Bool
     let weChatInstalled: Bool
     let browserLaunchService: BrowserLaunchService
     let closeInstance: (ChromeInstance) -> Void
     let openTerminal: () -> Void
     let recheckPath: () -> Void
     let removeProject: () -> Void
-    let discard: () -> Void
+    let showDiff: () -> Void
     let onError: (String) -> Void
 
     @State private var commandsExpanded = false
@@ -38,17 +37,13 @@ struct ProjectOverview: View {
                             .foregroundStyle(pathExists ? .primary : .secondary)
                             .textSelection(.enabled)
                         Spacer(minLength: 0)
-                        copyButton(project.path)
-                        Button("在访达中打开", systemImage: "folder") {
+                        HoverIconButton(titleKey: "复制", systemImage: "doc.on.doc") {
+                            copyProjectText(project.path)
+                        }
+                        HoverIconButton(titleKey: "在访达中打开", systemImage: "folder", disabled: !pathExists) {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
                         }
-                        .labelStyle(.iconOnly)
-                        .help("在访达中打开")
-                        .disabled(!pathExists)
-                        Button("在终端打开", systemImage: "terminal", action: openTerminal)
-                            .labelStyle(.iconOnly)
-                            .help("在终端打开")
-                            .disabled(!pathExists)
+                        HoverIconButton(titleKey: "在终端打开", systemImage: "terminal", disabled: !pathExists, action: openTerminal)
                     }
                     if pathExists, let root = workspaceRoot, root != project.path {
                         rowDivider
@@ -72,7 +67,7 @@ struct ProjectOverview: View {
                         }
                         .disabled(runtime.server == nil || !pathExists)
                         .foregroundStyle(runtime.server == nil || !pathExists ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
-                        .popover(isPresented: $showingAddressPopover) {
+                        .popover(isPresented: $showingAddressPopover, arrowEdge: .bottom) {
                             if let port = runtime.server?.port {
                                 ProjectBrowserPickerPopover(
                                     port: port,
@@ -87,33 +82,33 @@ struct ProjectOverview: View {
                     rowDivider
                     if project.type == .devServer {
                         row(AppLocalized("浏览器实例")) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    if instances.isEmpty {
-                                        Text("暂无运行中的实例")
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 0)
-                                    Button("新建实例", systemImage: "plus") {
-                                        showingNewInstancePopover.toggle()
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
-                                    .disabled(runtime.server == nil || !pathExists)
-                                    .popover(isPresented: $showingNewInstancePopover) {
-                                        if let port = runtime.server?.port {
-                                            ProjectBrowserPickerPopover(
-                                                port: port,
-                                                projectPath: project.path,
-                                                service: browserLaunchService,
-                                                onDismiss: { showingNewInstancePopover = false },
-                                                onError: onError
-                                            )
-                                        }
+                            VStack(alignment: .leading, spacing: 10) {
+                                if instances.isEmpty {
+                                    Text("暂无运行中的实例")
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    ForEach(instances) { instance in
+                                        BrowserInstanceRow(instance: instance, onKill: { closeInstance(instance) }, compact: true)
                                     }
                                 }
-                                ForEach(instances) { instance in
-                                    BrowserInstanceRow(instance: instance, onKill: { closeInstance(instance) }, compact: true)
+
+                                Button("新建实例", systemImage: "plus") {
+                                    showingNewInstancePopover.toggle()
+                                }
+                                .buttonStyle(.glass)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.small)
+                                .disabled(runtime.server == nil || !pathExists)
+                                .popover(isPresented: $showingNewInstancePopover, arrowEdge: .bottom) {
+                                    if let port = runtime.server?.port {
+                                        ProjectBrowserPickerPopover(
+                                            port: port,
+                                            projectPath: project.path,
+                                            service: browserLaunchService,
+                                            onDismiss: { showingNewInstancePopover = false },
+                                            onError: onError
+                                        )
+                                    }
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -150,10 +145,12 @@ struct ProjectOverview: View {
             }
             Spacer(minLength: 8)
             Button("重新检查", action: recheckPath)
-                .buttonStyle(.bordered)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
                 .controlSize(.small)
             Button("移除项目", role: .destructive, action: removeProject)
-                .buttonStyle(.bordered)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
                 .tint(.red)
                 .foregroundStyle(.red)
                 .controlSize(.small)
@@ -181,12 +178,12 @@ struct ProjectOverview: View {
                 Text(runtime.workingTree)
                     .foregroundStyle(project.uncommittedFileCount > 0 ? Color.orange : .secondary)
                 Spacer(minLength: 0)
-                Button("detail.discard_project_changes", role: .destructive, action: discard)
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                    .foregroundStyle(canDiscard ? Color.red : Color.red.opacity(0.45))
-                    .controlSize(.small)
-                    .disabled(!canDiscard)
+                if project.uncommittedFileCount > 0 {
+                    Button("查看对比", action: showDiff)
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                }
             }
         } else if let repositoryError {
             Text(repositoryError).textSelection(.enabled).padding(14)
@@ -262,13 +259,10 @@ struct ProjectOverview: View {
         } else {
             Text(text).font(.system(.body, design: .monospaced)).textSelection(.enabled)
             Spacer(minLength: 0)
-            copyButton(text)
+            HoverIconButton(titleKey: "复制", systemImage: "doc.on.doc") {
+                copyProjectText(text)
+            }
         }
-    }
-
-    private func copyButton(_ text: String) -> some View {
-        Button("复制", systemImage: "doc.on.doc") { copyProjectText(text) }
-            .labelStyle(.iconOnly).help("复制")
     }
 
     private func groupCard(_ key: String, @ViewBuilder content: () -> some View) -> some View {

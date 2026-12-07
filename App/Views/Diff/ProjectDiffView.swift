@@ -40,13 +40,21 @@ struct ProjectDiffView: View {
             } else if let error = state.error {
                 ContentUnavailableView {
                     Label("diff.load_failed", systemImage: "exclamationmark.triangle")
-                } description: { Text(error).textSelection(.enabled) } actions: { Button("diff.retry", action: refresh) }
+                } description: { Text(error).textSelection(.enabled) } actions: {
+                    Button("diff.retry", action: refresh)
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
+                }
             } else if state.loading {
                 ProgressView()
             } else {
                 ContentUnavailableView {
                     Label(AppLocalized(state.snapshot == nil ? "diff.not_repo" : "diff.clean"), systemImage: state.snapshot == nil ? "folder" : "checkmark")
-                } actions: { Button("刷新状态", action: refresh) }
+                } actions: {
+                    Button("刷新状态", action: refresh)
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -103,7 +111,11 @@ struct ProjectDiffView: View {
                 ContentUnavailableView {
                     Label(AppLocalized(visible.isEmpty ? "project.no_matches" : "diff.select_file"), systemImage: "doc.text")
                 } actions: {
-                    if !query.isEmpty && visible.isEmpty { Button("清除搜索") { query = "" } }
+                    if !query.isEmpty && visible.isEmpty {
+                        Button("清除搜索") { query = "" }
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.capsule)
+                    }
                 }
             }
         }
@@ -176,6 +188,8 @@ struct ProjectDiffView: View {
             Label(message, systemImage: "exclamationmark.triangle").textSelection(.enabled)
             Spacer()
             Button("diff.retry", action: refresh)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
         }
         .font(.callout).padding(8)
     }

@@ -4,6 +4,8 @@ struct WorkspaceSidebar: View {
     let projects: [Project]
     let servers: [UUID: DevServer]
     let pending: Set<UUID>
+    let standaloneInstances: [ChromeInstance]
+    let hasBrowser: (Project) -> Bool
     let selection: WorkspaceDestination
     @Binding var query: String
     @Binding var devExpanded: Bool
@@ -87,21 +89,22 @@ struct WorkspaceSidebar: View {
                 Label("项目操作", systemImage: "line.3.horizontal.decrease")
             }
             .menuIndicator(.hidden)
+            .menuIndicator(.hidden)
             .help("项目操作")
-            .popover(isPresented: $showingBrowsers) { browserInstancesPopover }
+            .popover(isPresented: $showingBrowsers, arrowEdge: .bottom) { browserInstancesPopover }
         } else {
             Button("添加项目", systemImage: "plus", action: add).help("添加项目")
             Button { showingBrowsers.toggle() } label: {
                 HStack(spacing: 3) {
                     Image(systemName: "globe")
-                    if !browsers.instances.isEmpty {
-                        Text(verbatim: String(browsers.instances.count)).font(.caption2).monospacedDigit()
+                    if !standaloneInstances.isEmpty {
+                        Text(verbatim: String(standaloneInstances.count)).font(.caption2).monospacedDigit()
                     }
                 }
             }
             .accessibilityLabel(Text("运行中的浏览器实例"))
             .help("运行中的浏览器实例")
-            .popover(isPresented: $showingBrowsers) { browserInstancesPopover }
+            .popover(isPresented: $showingBrowsers, arrowEdge: .bottom) { browserInstancesPopover }
             Button(action: refresh) {
                 if loading {
                     ProgressView().controlSize(.small)
@@ -117,7 +120,7 @@ struct WorkspaceSidebar: View {
     }
 
     private var browserInstancesPopover: some View {
-        BrowserInstancesPopover(onKill: { instance in
+        BrowserInstancesPopover(instances: standaloneInstances, onKill: { instance in
             Task {
                 do { try await browsers.killInstance(instance) }
                 catch { showingBrowsers = false; onError(error.localizedDescription) }
@@ -126,8 +129,8 @@ struct WorkspaceSidebar: View {
     }
 
     private var browserButtonLabel: String {
-        if browsers.instances.isEmpty { return AppLocalized("运行中的浏览器实例") }
-        return "\(AppLocalized("运行中的浏览器实例")) (\(browsers.instances.count))"
+        if standaloneInstances.isEmpty { return AppLocalized("运行中的浏览器实例") }
+        return "\(AppLocalized("运行中的浏览器实例")) (\(standaloneInstances.count))"
     }
 
     @ViewBuilder
@@ -140,6 +143,7 @@ struct WorkspaceSidebar: View {
                     project: project,
                     type: type,
                     isRunning: project.isRunning || servers[project.id] != nil,
+                    hasBrowser: hasBrowser(project),
                     isTransitioning: project.transitionState != .idle || pending.contains(project.id),
                     selected: selection == destination,
                     action: { select(destination) }
@@ -203,6 +207,7 @@ private struct SidebarProjectRow: View {
     let project: Project
     let type: ProjectType
     let isRunning: Bool
+    let hasBrowser: Bool
     let isTransitioning: Bool
     let selected: Bool
     let action: () -> Void
@@ -216,6 +221,12 @@ private struct SidebarProjectRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 0)
+            if hasBrowser {
+                Image(systemName: "globe")
+                    .font(.caption)
+                    .foregroundStyle(.blue)
+                    .accessibilityLabel(Text("浏览器实例"))
+            }
             if isTransitioning {
                 ProgressView().controlSize(.mini)
             } else if isRunning {

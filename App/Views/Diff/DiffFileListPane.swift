@@ -42,11 +42,7 @@ struct DiffFileListPane: View {
                 Text(AppLocalizedFormat("diff.file_count", Int64(total))).font(.callout.weight(.medium))
                 Spacer()
                 if loading { ProgressView().controlSize(.mini) }
-                Button("diff.refresh_list", systemImage: "arrow.clockwise", action: refresh)
-                    .labelStyle(.iconOnly)
-                    .padding(5)
-                    .background(.quaternary.opacity(0.6), in: Circle())
-                    .help("diff.refresh_list")
+                HoverIconButton(titleKey: "diff.refresh_list", systemImage: "arrow.clockwise", action: refresh)
             }
             .buttonStyle(.borderless).padding(.horizontal, 12).frame(height: 38)
             Divider()

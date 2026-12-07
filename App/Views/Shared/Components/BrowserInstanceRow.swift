@@ -65,6 +65,7 @@ struct BrowserInstanceRow: View {
                     Label(AppLocalizedFormat("调试端口: %lld", Int64(debugPort)), systemImage: "antenna.radiowaves.left.and.right")
                         .font(.system(size: AppConfig.UI.smallFontSize))
                         .foregroundStyle(.green)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
         }

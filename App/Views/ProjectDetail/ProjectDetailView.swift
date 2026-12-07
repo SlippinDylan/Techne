@@ -32,17 +32,13 @@ struct ProjectDetailView: View {
     private var canDiscard: Bool { pathExists && repository != nil && hasDiscardableChanges && !busy }
 
     private var relatedInstances: [ChromeInstance] {
-        chrome.instances.filter { instance in
-            if let path = instance.record.launchTarget?.projectPath { return path == project.path }
-            return server.map { instance.isRelated(to: $0) } ?? false
-        }
+        chrome.instances.filter { $0.belongs(to: project, server: server) }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             ProjectContextStrip(runtime: runtime, repository: repository, pathExists: pathExists, busy: busy,
-                                browserLaunchService: browserLaunchService, showDiff: { tab = .diff },
-                                switchMode: { mode in
+                                browserLaunchService: browserLaunchService, switchMode: { mode in
                 perform { await service.switchStartupMode(for: project, to: mode) }
             }, switchBranch: { branch in
                 perform { await service.switchBranch(at: project.path, to: branch, autoStart: project.type == .devServer) }
@@ -52,13 +48,13 @@ struct ProjectDetailView: View {
             case .overview:
                 ProjectOverview(runtime: runtime, workspaceRoot: workspaceRoot, repository: repository,
                                 repositoryError: repositoryError, readingRepository: readingRepository,
-                                pathExists: pathExists, instances: relatedInstances, canDiscard: canDiscard,
+                                pathExists: pathExists, instances: relatedInstances,
                                 weChatInstalled: weChatInstalled, browserLaunchService: browserLaunchService,
                                 closeInstance: closeInstance,
                                 openTerminal: { openProjectTerminal(at: project.path, onError: onError) },
                                 recheckPath: { manualRecheck += 1; service.refreshProjectStatusAsync(at: project.path) },
                                 removeProject: { confirmRemoval = true },
-                                discard: { confirmDiscard = true },
+                                showDiff: { tab = .diff },
                                 onError: onError)
             case .terminal:
                 ProjectTerminalView(runtime: runtime,

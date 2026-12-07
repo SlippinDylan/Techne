@@ -44,11 +44,22 @@ struct ContentView: View {
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+    private var standaloneInstances: [ChromeInstance] {
+        chrome.instances.filter { instance in
+            !projectService.projects.contains { instance.belongs(to: $0, server: relatedServers[$0.id]) }
+        }
+    }
+
+    private func hasBrowser(for project: Project) -> Bool {
+        chrome.instances.contains { $0.belongs(to: project, server: relatedServers[project.id]) }
+    }
+
     var body: some View {
         let visible = projectService.projects.filter { WorkspaceDestination.matches($0, query: query) }
         let selection = displayedDestination(in: visible)
         NavigationSplitView {
             WorkspaceSidebar(projects: visible, servers: relatedServers, pending: projectService.projectsWithPendingOperations,
+                             standaloneInstances: standaloneInstances, hasBrowser: hasBrowser(for:),
                              selection: pendingMenuGroup.map(WorkspaceDestination.page) ?? destination, query: $query, devExpanded: expansion($devExpanded),
                              miniExpanded: expansion($miniExpanded), loading: projectService.isLoading || chrome.isLoading || detection.isLoading,
                              select: select, add: { sheet = .add(selection.projectType ?? .devServer) },
@@ -64,7 +75,11 @@ struct ContentView: View {
                 if searching && visible.isEmpty {
                     ContentUnavailableView {
                         Label("project.no_matches", systemImage: "magnifyingglass")
-                    } actions: { Button("清除搜索") { query = "" } }
+                    } actions: {
+                        Button("清除搜索") { query = "" }
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.capsule)
+                    }
                 } else if case let .project(id, _) = selection, let project = visible.first(where: { $0.id == id }) {
                     ProjectDetailView(project: project, server: relatedServers[id], weChatInstalled: weChatInstalled,
                                       refreshRevision: refreshRevision, browserLaunchService: browserLaunchService,
@@ -131,6 +146,8 @@ struct ContentView: View {
                     Label(AppLocalized(item == .devEnvironment ? "暂无开发项目" : "暂无小程序项目"), systemImage: "folder")
                 } actions: {
                     Button("添加项目") { sheet = .add(item == .devEnvironment ? .devServer : .miniApp) }
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
                 }
             }
         case .adbDeploy: ADBDeployView(viewModel: adb)

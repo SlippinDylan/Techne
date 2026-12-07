@@ -6,7 +6,6 @@ struct ProjectContextStrip: View {
     let pathExists: Bool
     let busy: Bool
     let browserLaunchService: BrowserLaunchService
-    let showDiff: () -> Void
     let switchMode: (String) -> Void
     let switchBranch: (String) -> Void
     let onError: (String) -> Void
@@ -42,7 +41,7 @@ struct ProjectContextStrip: View {
             }
             .disabled(runtime.server == nil || !pathExists)
             .foregroundStyle(runtime.server == nil || !pathExists ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
-            .popover(isPresented: $showingBrowserPopover) {
+            .popover(isPresented: $showingBrowserPopover, arrowEdge: .bottom) {
                 if let port = runtime.server?.port {
                     ProjectBrowserPickerPopover(
                         port: port,
@@ -61,15 +60,6 @@ struct ProjectContextStrip: View {
             }
             .disabled(runtime.pid == nil)
 
-            if pathExists, repository != nil {
-                Button(action: showDiff) {
-                    HStack(spacing: 5) {
-                        if project.uncommittedFileCount > 0 { Circle().fill(.orange).frame(width: 5, height: 5) }
-                        Text(runtime.workingTree)
-                    }
-                    .foregroundStyle(project.uncommittedFileCount > 0 ? Color.orange : .secondary)
-                }
-            }
             Spacer(minLength: 0)
         }
         .font(.caption)
@@ -97,7 +87,7 @@ struct ProjectContextStrip: View {
         }
         .help("切换分支")
         .disabled(busy)
-        .popover(isPresented: $showingBranches) {
+        .popover(isPresented: $showingBranches, arrowEdge: .bottom) {
             BranchPickerPopover(viewModel: branches) { name in
                 showingBranches = false
                 switchBranch(name)

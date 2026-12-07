@@ -38,6 +38,13 @@ struct ChromeInstance: Identifiable, Equatable {
         return launchedPort == server.port
     }
 
+    func belongs(to project: Project, server: DevServer?) -> Bool {
+        if let path = record.launchTarget?.projectPath {
+            return path == project.path
+        }
+        return server.map { isRelated(to: $0) } ?? false
+    }
+
     // 获取应用图标
     var appIcon: NSImage? {
         // 从 commandLine 中提取应用路径
