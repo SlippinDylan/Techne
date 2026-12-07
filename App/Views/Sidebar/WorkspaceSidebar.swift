@@ -47,6 +47,7 @@ struct WorkspaceSidebar: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
         .toolbar(removing: .sidebarToggle)
         .toolbar {
+            ToolbarSpacer(.flexible)
             ToolbarItemGroup {
                 sidebarToolbarActions
             }
@@ -84,8 +85,9 @@ struct WorkspaceSidebar: View {
                 Button(browserButtonLabel, systemImage: "globe") { showingBrowsers = true }
                 Button("刷新状态", systemImage: "arrow.clockwise", action: refresh).disabled(loading)
             } label: {
-                Label("项目操作", systemImage: "ellipsis")
+                Label("项目操作", systemImage: "line.3.horizontal.decrease")
             }
+            .menuIndicator(.hidden)
             .help("项目操作")
             .popover(isPresented: $showingBrowsers) { browserInstancesPopover }
         } else {

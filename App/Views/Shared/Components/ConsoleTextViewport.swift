@@ -20,8 +20,8 @@ struct ConsoleTextViewport: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = makeScrollView()
-        scrollView.appearance = useDarkAppearance ? NSAppearance(named: .darkAqua) : nil
         let textView = makeTextView(padding: padding)
+        applyAppearance(to: scrollView, textView: textView)
         scrollView.documentView = textView
         let coordinator = context.coordinator
         coordinator.viewport = self
@@ -36,9 +36,19 @@ struct ConsoleTextViewport: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        scrollView.appearance = useDarkAppearance ? NSAppearance(named: .darkAqua) : nil
+        if let textView = scrollView.documentView as? NSTextView {
+            applyAppearance(to: scrollView, textView: textView)
+        }
         context.coordinator.viewport = self
         render(in: scrollView, coordinator: context.coordinator)
+    }
+
+    private func applyAppearance(to scrollView: NSScrollView, textView: NSTextView) {
+        let appearance = useDarkAppearance ? NSAppearance(named: .darkAqua) : nil
+        scrollView.appearance = appearance
+        textView.appearance = appearance
+        // Disable AppKit color inversion on explicit dark terminal surfaces so bright text stays high-contrast.
+        textView.usesAdaptiveColorMappingForDarkAppearance = !useDarkAppearance
     }
 
     private func render(in scrollView: NSScrollView, coordinator: Coordinator) {
@@ -143,13 +153,21 @@ struct ConsoleTextViewport: NSViewRepresentable {
 
     private func attributed(_ text: String) -> NSAttributedString {
         let textColor: NSColor = if useDarkAppearance {
-            isPlaceholder ? NSColor(white: 0.55, alpha: 1) : NSColor(white: 0.92, alpha: 1)
+            isPlaceholder
+                ? NSColor(calibratedWhite: 0.62, alpha: 1)
+                : NSColor(calibratedRed: 0.93, green: 0.95, blue: 0.97, alpha: 1)
         } else {
             isPlaceholder ? NSColor.secondaryLabelColor : NSColor.labelColor
         }
+        let paragraph = NSMutableParagraphStyle()
+        if useDarkAppearance {
+            paragraph.lineSpacing = 3
+        }
+        let fontSize = useDarkAppearance ? 12.5 : AppConfig.UI.smallFontSize
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: AppConfig.UI.smallFontSize, weight: .regular),
-            .foregroundColor: textColor
+            .font: NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular),
+            .foregroundColor: textColor,
+            .paragraphStyle: paragraph
         ]
         return NSAttributedString(string: text, attributes: attributes)
     }

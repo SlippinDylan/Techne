@@ -125,9 +125,12 @@ struct DiffContentPane: View {
             Button("detail.discard_project_changes", systemImage: "folder.badge.minus", role: .destructive, action: discardWorkspace)
                 .disabled(!canDiscardWorkspace)
         } label: {
-            Label("放弃更改", systemImage: "arrow.uturn.backward")
+            Text("放弃更改")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(canDiscardFile || canDiscardWorkspace ? Color.red : Color.red.opacity(0.45))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Color.red.opacity(canDiscardFile || canDiscardWorkspace ? 0.10 : 0.04), in: Capsule())
         }
         .menuStyle(.borderlessButton)
         .fixedSize()

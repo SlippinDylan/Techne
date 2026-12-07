@@ -11,7 +11,7 @@ struct ProjectTerminalView: View {
     var body: some View {
         let buffer = runtime.project.terminalBuffer
         ZStack(alignment: .bottomTrailing) {
-            Self.terminalBackground.ignoresSafeArea()
+            Self.terminalBackground
             ConsoleTextViewport(
                 text: buffer.text.isEmpty ? AppLocalized("等待任务启动...") : buffer.text,
                 isPlaceholder: buffer.text.isEmpty,
@@ -25,7 +25,7 @@ struct ProjectTerminalView: View {
             Button {
                 showingControls.toggle()
             } label: {
-                Image(systemName: "slider.horizontal.3")
+                Image(systemName: "line.3.horizontal.decrease")
                     .font(.system(size: 14, weight: .medium))
                     .frame(width: 36, height: 36)
                     .contentShape(Circle())
@@ -41,6 +41,7 @@ struct ProjectTerminalView: View {
                 controlsPopover(buffer: buffer)
             }
         }
+        .clipped()
         .task(id: copiedFeedback) {
             guard copiedFeedback != nil else { return }
             do { try await Task.sleep(for: .seconds(1.2)) } catch { return }

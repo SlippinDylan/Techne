@@ -5,9 +5,9 @@ enum ProjectDetailTab: String, CaseIterable {
 
     func title(fileCount: Int = 0) -> String {
         switch self {
-        case .overview: AppLocalized("基本信息")
-        case .terminal: AppLocalized("终端输出")
-        case .diff: fileCount > 0 ? AppLocalizedFormat("变更对比 (%lld)", Int64(fileCount)) : AppLocalized("变更对比")
+        case .overview: AppLocalized("概况")
+        case .terminal: AppLocalized("终端")
+        case .diff: fileCount > 0 ? AppLocalizedFormat("变更 (%lld)", Int64(fileCount)) : AppLocalized("变更")
         }
     }
 

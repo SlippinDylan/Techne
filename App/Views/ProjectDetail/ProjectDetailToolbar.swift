@@ -22,11 +22,13 @@ struct ProjectDetailToolbar: ToolbarContent {
                 ClickablePathLabel(path: project.path)
             }
             .padding(.leading, 10)
-            .frame(maxWidth: 280, alignment: .leading)
+            .frame(maxWidth: 260, alignment: .leading)
         }
         .sharedBackgroundVisibility(.hidden)
 
-        ToolbarItem(placement: .principal) {
+        ToolbarSpacer(.fixed, placement: .navigation)
+
+        ToolbarItem(placement: .navigation) {
             Picker("项目视图", selection: $tab) {
                 ForEach(ProjectDetailTab.allCases, id: \.self) { item in
                     Text(item.title(fileCount: project.uncommittedFileCount)).tag(item)
@@ -36,9 +38,13 @@ struct ProjectDetailToolbar: ToolbarContent {
             .labelsHidden()
         }
 
+        ToolbarSpacer(.flexible)
+
         ToolbarItemGroup(placement: .primaryAction) {
             if busy {
-                ProgressView().controlSize(.small)
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 28, height: 28)
             } else if running {
                 action("停止", "stop.fill", stop)
                 action("重新启动", "arrow.clockwise", restart)
