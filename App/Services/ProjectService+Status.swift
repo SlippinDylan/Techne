@@ -88,24 +88,22 @@ extension ProjectService {
 
     @MainActor
     func synchronizeMonitorsWithProjects() {
-        let activePaths = Set(projects.map(\.path))
-        let stalePaths = gitMonitors.keys.filter { !activePaths.contains($0) }
-
-        for stalePath in stalePaths {
-            gitMonitors[stalePath]?.stop()
-            gitMonitors.removeValue(forKey: stalePath)
+        monitoredProjects = Dictionary(grouping: projects) { GitWorkspaceMonitor.Location(for: $0.path) }
+            .mapValues { $0.map(\.id) }
+        for location in gitMonitors.keys where monitoredProjects[location] == nil {
+            gitMonitors.removeValue(forKey: location)?.stop()
         }
-
-        for project in projects where gitMonitors[project.path] == nil { setupMonitor(for: project) }
+        for location in monitoredProjects.keys where gitMonitors[location] == nil {
+            let monitor = GitWorkspaceMonitor(location: location) { [weak self] in
+                Task { @MainActor in await self?.refreshMonitoredProjects(at: location) }
+            }
+            // A failed start must remain eligible for the next monitor synchronization.
+            if monitor.start() { gitMonitors[location] = monitor }
+        }
     }
 
-    func setupMonitor(for project: Project) {
-        let path = project.path
-        let monitor = GitWorkspaceMonitor(path: path) { [weak self] in
-            self?.refreshProjectStatusAsync(at: path)
-        }
-        monitor.start()
-        gitMonitors[path] = monitor
+    func refreshMonitoredProjects(at location: GitWorkspaceMonitor.Location) async {
+        for id in monitoredProjects[location] ?? [] { await refreshStatus(for: id) }
     }
 
     @MainActor

@@ -49,8 +49,10 @@ struct GitCleanupTests {
         let repo = try await cloneFixture(in: root.directoryURL)
         let package = repo.appending(path: "packages/site")
         try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
-        #expect(GitWorkspaceMonitor.externalGitDirectory(for: repo.path) == nil)
-        #expect(GitWorkspaceMonitor.externalGitDirectory(for: package.path) == ProjectPath.canonical(repo.appending(path: ".git").path))
+        let location = GitWorkspaceMonitor.Location(for: package.path)
+        #expect(location == GitWorkspaceMonitor.Location(for: repo.path))
+        #expect(location.root == ProjectPath.canonical(repo.path))
+        #expect(location.externalGitDirectory == nil)
         let info = try #require(try await GitService.shared.repositoryInfo(at: package.path))
         #expect(info.worktreeRoot == ProjectPath.canonical(repo.path))
         let picker = BranchPickerViewModel(projectPath: info.worktreeRoot, currentBranch: "source")
@@ -65,6 +67,35 @@ struct GitCleanupTests {
         #expect(GitService.shared.getCurrentBranch(at: repo.path) == "target")
         #expect(service.projects.first?.path == package.path)
         #expect(service.projects.first?.currentBranch == "target")
+    }
+
+    @Test @MainActor
+    func siblingEditsRefreshEveryMemberOfOneWorktreeMonitor() async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot
+        let repo = try await cloneFixture(in: root.directoryURL)
+        let projects = try ["site", "api"].map { name in
+            let directory = repo.appending(path: name)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            return Project(name: name, path: directory.path, type: .devServer)
+        }
+        let service = ProjectService(commandConfigService: .init(persistenceService: .init(filename: "configs.json", root: root)),
+                                     persistenceService: .init(filename: "projects.json", root: root),
+                                     readStatus: { _, _ in ("source", 1, false) }, startupBehavior: .empty)
+        service.projects = projects
+        service.synchronizeMonitorsWithProjects()
+        let location = GitWorkspaceMonitor.Location(for: projects[0].path)
+        let monitor = service.gitMonitors[location]
+        #expect(service.monitoredProjects.count == 1)
+        #expect(Set(service.monitoredProjects[location] ?? []) == Set(projects.map(\.id)))
+        #expect(GitWorkspaceMonitor.shouldNotify(path: repo.appending(path: "other/readme").path, root: location.root))
+        await service.refreshMonitoredProjects(at: location)
+        #expect(service.projects.allSatisfy { $0.gitStatusRevision > 0 && $0.uncommittedFileCount == 1 })
+        try service.removeProject(projects[0]).get()
+        if let monitor { #expect(service.gitMonitors[location] === monitor) }
+        #expect(service.monitoredProjects[location] == [projects[1].id])
+        try service.removeProject(projects[1]).get()
+        #expect(service.gitMonitors.isEmpty)
     }
 
     @Test

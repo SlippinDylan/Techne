@@ -14,6 +14,24 @@ extension ProjectService {
         }
     }
 
+    func discardFile(_ file: DiffFile, in snapshot: GitDiffSnapshot, for project: Project) async -> Result<Void, ProjectServiceError> {
+        guard let current = projects.first(where: { $0.id == project.id && $0.path == project.path }) else {
+            return .failure(.pathNotFound(project.path))
+        }
+        guard current.transitionState == .idle else {
+            return .failure(.invalidConfiguration(AppLocalized("error.project.operation_in_progress")))
+        }
+        return await withExclusiveOperation(for: project.id) {
+            defer { refreshProjectStatusAsync(at: project.path) }
+            do {
+                try await GitDiffService().discardFile(file, in: snapshot, project: project.path)
+                return .success(())
+            } catch {
+                return .failure(.gitOperationFailed(operation: AppLocalized("diff.discard_file"), reason: error.localizedDescription))
+            }
+        }
+    }
+
     @MainActor
     func switchBranch(at path: String, to branch: String, autoStart: Bool = true) async -> Result<Void, ProjectServiceError> {
         guard let project = projects.first(where: { $0.path == path }) else { return .failure(.pathNotFound(path)) }

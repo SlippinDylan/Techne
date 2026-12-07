@@ -50,7 +50,8 @@ final class ProjectService {
     private let commandConfigService: CommandConfigService
     let weChatDevToolsService: WeChatDevToolsService
 
-    var gitMonitors: [String: GitWorkspaceMonitor] = [:]
+    @ObservationIgnored var gitMonitors: [GitWorkspaceMonitor.Location: GitWorkspaceMonitor] = [:]
+    @ObservationIgnored var monitoredProjects: [GitWorkspaceMonitor.Location: [UUID]] = [:]
     var devServerDetectionTriggeredProjectIDs: Set<UUID> = []
     @MainActor var projectsWithPendingOperations: Set<UUID> = []
     @MainActor var activeRunIDs: [UUID: UUID] = [:]
@@ -125,7 +126,7 @@ final class ProjectService {
             return .failure(error)
         }
 
-        setupMonitor(for: project)
+        synchronizeMonitorsWithProjects()
         refreshProjectStatusAsync(at: canonicalPath)
         return .success(project)
     }
@@ -135,15 +136,11 @@ final class ProjectService {
     func removeProject(_ project: Project) -> Result<Void, ProjectServiceError> {
         let result = persistProjects(projects.filter { $0.id != project.id })
         guard case .success = result else { return result }
-        let path = project.path
         processManager.cancelManagedExecution(for: project.id)
         activeRunIDs[project.id] = nil
         statusRequests[project.id] = nil
         pendingProjectRefreshes.remove(project.id)
-        if let monitor = gitMonitors[path] {
-            monitor.stop()
-        }
-        gitMonitors.removeValue(forKey: path)
+        synchronizeMonitorsWithProjects()
         return .success(())
     }
 
@@ -154,13 +151,7 @@ final class ProjectService {
             var proposed = projects
             proposed[index] = project
             guard case .success = persistProjects(proposed) else { return }
-            if oldPath != project.path {
-                if let monitor = gitMonitors[oldPath] {
-                    monitor.stop()
-                }
-                gitMonitors.removeValue(forKey: oldPath)
-                setupMonitor(for: project)
-            }
+            if oldPath != project.path { synchronizeMonitorsWithProjects() }
         }
     }
 

@@ -7,12 +7,12 @@ final class GitWorkspaceMonitor {
     private let events: Events
     private var stream: FSEventStreamRef?
 
-    init(path: String, onNotify: @escaping @Sendable () -> Void) {
-        events = Events(root: path, onNotify: onNotify)
+    init(location: Location, onNotify: @escaping @Sendable () -> Void) {
+        events = Events(location: location, onNotify: onNotify)
     }
 
-    func start() {
-        guard stream == nil else { return }
+    func start() -> Bool {
+        guard stream == nil else { return true }
         var context = FSEventStreamContext(
             version: 0, info: Unmanaged.passUnretained(events).toOpaque(),
             retain: nil, release: nil, copyDescription: nil
@@ -21,14 +21,16 @@ final class GitWorkspaceMonitor {
         guard let newStream = FSEventStreamCreate(
             kCFAllocatorDefault, Self.callback, &context, events.watchedPaths as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5, FSEventStreamCreateFlags(flags)
-        ) else { return }
+        ) else { return false }
         FSEventStreamSetDispatchQueue(newStream, events.queue)
         if FSEventStreamStart(newStream) {
             stream = newStream
+            return true
         } else {
             FSEventStreamInvalidate(newStream)
             events.drain()
             FSEventStreamRelease(newStream)
+            return false
         }
     }
 
@@ -48,17 +50,31 @@ final class GitWorkspaceMonitor {
         self.stream = nil
     }
 
-    // Staging inside a nested package or linked worktree can change only the external Git index.
-    // Project files still have their own stream coverage when a repository is absent or unavailable.
-    nonisolated static func externalGitDirectory(for projectPath: String) -> String? {
-        guard git_libgit2_init() >= 0 else { return nil }
-        defer { git_libgit2_shutdown() }
-        var repo: OpaquePointer?
-        guard git_repository_open_ext(&repo, projectPath, 0, nil) == 0 else { return nil }
-        defer { git_repository_free(repo) }
-        guard let path = git_repository_path(repo) else { return nil }
-        let directory = ProjectPath.canonical(String(cString: path))
-        return directory.hasPrefix(ProjectPath.canonical(projectPath) + "/") ? nil : directory
+    nonisolated struct Location: Hashable {
+        let root: String
+        let externalGitDirectory: String?
+
+        init(for projectPath: String) {
+            let fallback = ProjectPath.canonical(projectPath)
+            guard git_libgit2_init() >= 0 else {
+                root = fallback
+                externalGitDirectory = nil
+                return
+            }
+            defer { git_libgit2_shutdown() }
+            var repo: OpaquePointer?
+            defer { git_repository_free(repo) }
+            guard git_repository_open_ext(&repo, projectPath, 0, nil) == 0,
+                  let workdir = git_repository_workdir(repo), let metadata = git_repository_path(repo) else {
+                root = fallback
+                externalGitDirectory = nil
+                return
+            }
+            root = ProjectPath.canonical(String(cString: workdir))
+            let directory = ProjectPath.canonical(String(cString: metadata))
+            // A linked worktree keeps its index and HEAD outside the files shown in Diff.
+            externalGitDirectory = directory.hasPrefix(root + "/") ? nil : directory
+        }
     }
 
     private nonisolated static let rootArtifacts: Set<Substring> = [
@@ -120,9 +136,9 @@ final class GitWorkspaceMonitor {
         let externalGitDirectory: String?
         var watchedPaths: [String] { [root] + (externalGitDirectory.map { [$0] } ?? []) }
 
-        init(root: String, onNotify: @escaping @Sendable () -> Void) {
-            self.root = ProjectPath.canonical(root)
-            externalGitDirectory = GitWorkspaceMonitor.externalGitDirectory(for: self.root)
+        init(location: Location, onNotify: @escaping @Sendable () -> Void) {
+            root = location.root
+            externalGitDirectory = location.externalGitDirectory
             self.onNotify = onNotify
             let bundle = Bundle.main.bundleIdentifier ?? "studio.slippindylan.Techne"
             excludedPath = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)

@@ -9,17 +9,18 @@ import Foundation
 import os
 
 enum ProcessUtils {
-    struct CaptureResult: Sendable {
+    nonisolated struct CaptureResult: Sendable {
         let terminationStatus: Int32
         let standardOutput: Data
         let standardError: Data
+        let outputByteCount: Int
     }
 
-    nonisolated static func runAndCapture(_ process: Process) async throws -> CaptureResult {
-        let output = LockedDataBuffer()
+    nonisolated static func runAndCapture(_ process: Process, outputLimit: Int? = nil) async throws -> CaptureResult {
+        let output = LockedDataBuffer(limit: outputLimit)
         let errors = LockedDataBuffer()
         let status = try await runStreaming(process, onOutput: output.append, onError: errors.append)
-        return CaptureResult(terminationStatus: status, standardOutput: output.data, standardError: errors.data)
+        return CaptureResult(terminationStatus: status, standardOutput: output.data, standardError: errors.data, outputByteCount: output.byteCount)
     }
 
     private enum ProcessEvent: Sendable {
@@ -93,16 +94,28 @@ enum ProcessUtils {
     }
 }
 
-private final class LockedDataBuffer: @unchecked Sendable {
-    private let storage = OSAllocatedUnfairLock<Data>(initialState: Data())
+private final class LockedDataBuffer: Sendable {
+    private struct Storage: Sendable {
+        var bytes = Data()
+        var count = 0
+    }
+
+    private let storage = OSAllocatedUnfairLock(initialState: Storage())
+    private let limit: Int?
+
+    nonisolated init(limit: Int? = nil) { self.limit = limit }
 
     nonisolated func append(_ data: Data) {
         storage.withLock { buffer in
-            buffer.append(data)
+            buffer.count += data.count
+            if let limit {
+                buffer.bytes.append(data.prefix(max(0, limit - buffer.bytes.count)))
+            } else {
+                buffer.bytes.append(data)
+            }
         }
     }
 
-    nonisolated var data: Data {
-        storage.withLock { $0 }
-    }
+    nonisolated var data: Data { storage.withLock { $0.bytes } }
+    nonisolated var byteCount: Int { storage.withLock { $0.count } }
 }

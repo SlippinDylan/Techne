@@ -3,22 +3,26 @@ import Foundation
 actor BackgroundWorker {
     static let shared = BackgroundWorker()
 
-    private func gitOutput(_ arguments: [String], at path: String) async -> String? {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        task.currentDirectoryURL = URL(fileURLWithPath: path)
-        task.arguments = arguments
+    private func gitOutput(_ arguments: [String], at path: String) async -> Data? {
+        let task = GitCommand.process(arguments, in: URL(fileURLWithPath: path))
         guard let result = try? await ProcessUtils.runAndCapture(task), result.terminationStatus == 0 else { return nil }
-        return String(decoding: result.standardOutput, as: UTF8.self)
+        return result.standardOutput
+    }
+
+    private func gitText(_ arguments: [String], at path: String) async -> String? {
+        await gitOutput(arguments, at: path).map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .newlines) }
     }
 
     func getProjectStatus(path: String, pid: Int32?) async -> (branch: String?, fileCount: Int, isRunning: Bool) {
         let running = pid.map { kill($0, 0) == 0 } ?? false
-        guard await gitOutput(["rev-parse", "--is-inside-work-tree"], at: path)?.trimmingCharacters(in: .whitespacesAndNewlines) == "true" else {
-            return (nil, 0, running)
+        guard await gitText(["rev-parse", "--is-inside-work-tree"], at: path) == "true" else { return (nil, 0, running) }
+        let branch = await gitText(["branch", "--show-current"], at: path)
+        guard let status = await gitOutput(GitDiffIndex.statusArguments + ["--"], at: path) else { return (branch, 0, running) }
+        do {
+            return (branch, try GitDiffIndex.changes(status).count, running)
+        } catch {
+            await LogService.shared.error(error.localizedDescription, category: "Git")
+            return (branch, 0, running)
         }
-        let branch = await gitOutput(["branch", "--show-current"], at: path)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let status = await gitOutput(["--no-optional-locks", "status", "--porcelain=v1"], at: path)
-        return (branch, status?.split(separator: "\n").count ?? 0, running)
     }
 }

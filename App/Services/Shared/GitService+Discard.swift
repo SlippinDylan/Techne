@@ -30,7 +30,7 @@ nonisolated struct ProjectDiscardableChanges {
 extension GitService {
     nonisolated func discardableChanges(at path: String) async throws(ProjectServiceError) -> ProjectDiscardableChanges {
         let status = try await worktreeCommand(
-            ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
+            ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
              "--ignore-submodules=all", "--", "."], at: path, operation: AppLocalized("工作目录")
         )
         return ProjectDiscardableChanges(porcelain: status)
@@ -53,10 +53,7 @@ extension GitService {
 
     private nonisolated func worktreeCommand(_ arguments: [String], at path: String,
                                              operation: String) async throws(ProjectServiceError) -> Data {
-        let task = Process()
-        task.currentDirectoryURL = URL(fileURLWithPath: path)
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        task.arguments = arguments
+        let task = GitCommand.process(arguments, in: URL(fileURLWithPath: path))
         let result: ProcessUtils.CaptureResult
         do { result = try await ProcessUtils.runAndCapture(task) }
         catch { throw .gitOperationFailed(operation: operation, reason: error.localizedDescription) }
