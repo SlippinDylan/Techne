@@ -104,8 +104,16 @@ class ProjectOperationsManager {
             needsRecoveryStart = wasRunning
             try await cleanup.before?.run(at: path)
             guard isCurrent() else { return .failure(.pathNotFound(path)) }
-            try await Task.detached { git.switchBranch(at: root, to: branch, expectedCommit: cleanup.target) }.value.get()
+            let switchResult = await Task.detached { git.switchBranch(at: root, to: branch, expectedCommit: cleanup.target) }.value
             guard isCurrent() else { return .failure(.pathNotFound(path)) }
+            if case .failure(let switchError) = switchResult {
+                // A failing post-checkout hook leaves HEAD switched on disk; sync state and avoid restarting on it.
+                if git.getCurrentBranch(at: root) == branch {
+                    needsRecoveryStart = false
+                    _ = onBranchChanged()
+                }
+                throw switchError
+            }
             try onBranchChanged().get()
             try await cleanup.after?.run(at: path)
             guard isCurrent() else { return .failure(.pathNotFound(path)) }

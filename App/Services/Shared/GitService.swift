@@ -148,7 +148,7 @@ final class GitService: Sendable {
             guard targetBranch.target.id == expectedCommit else {
                 return .failure(.invalidConfiguration(AppLocalized("error.git.branch_changed")))
             }
-            let task = GitCommand.process(["switch", "--", branch], in: URL(fileURLWithPath: path))
+            let task = GitCommand.process(["switch", "--no-overwrite-ignore", "--", branch], in: URL(fileURLWithPath: path))
             let output = Pipe()
             task.standardOutput = output
             task.standardError = output

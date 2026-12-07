@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import os
 @testable import Techne
 
 struct GitCleanupTests {
@@ -375,5 +376,88 @@ struct GitCleanupTests {
             return
         }
         #expect(GitService.shared.getCurrentBranch(at: repo.path) == "source")
+    }
+
+    @Test @MainActor
+    func switchBranchRefusesToOverwriteIgnoredLocalFileTrackedOnTargetBranch() async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot
+        let repo = try await cloneFixture(in: root.directoryURL)
+        try await runGit(["-C", repo.path, "config", "user.email", "test@example.com"])
+        try await runGit(["-C", repo.path, "config", "user.name", "Techne Test"])
+        try await runGit(["-C", repo.path, "switch", "target"])
+        let envFile = repo.appending(path: ".env.local")
+        try Data("TARGET_TRACKED=1\n".utf8).write(to: envFile)
+        try await runGit(["-C", repo.path, "add", ".env.local"])
+        try await runGit(["-C", repo.path, "commit", "-m", "track env on target"])
+        try await runGit(["-C", repo.path, "switch", "source"])
+        try Data(".env.local\n".utf8).write(to: repo.appending(path: ".gitignore"))
+        try await runGit(["-C", repo.path, "add", ".gitignore"])
+        try await runGit(["-C", repo.path, "commit", "-m", "ignore env on source"])
+        try Data("LOCAL_SECRET=keep\n".utf8).write(to: envFile)
+
+        let service = ProjectService(
+            commandConfigService: .init(persistenceService: .init(filename: "configs.json", root: root)),
+            processService: ProcessService(runtime: .init(
+                processSnapshots: { [] }, processSnapshotForPID: { _ in nil },
+                processIDsInGroup: { _ in [] }, processGroupID: { _ in -1 },
+                sendSignalToProcessGroup: { _, _ in }, sendSignalToProcess: { _, _ in },
+                isProcessRunning: { _ in false }, sleep: { _ in }
+            )),
+            persistenceService: .init(filename: "projects.json", root: root),
+            startupBehavior: .empty
+        )
+        let project = Project(name: "fixture", path: repo.path, type: .devServer)
+        service.projects = [project]
+
+        let result = await service.switchBranch(at: repo.path, to: "target", autoStart: false)
+        guard case .failure = result else {
+            Issue.record("Expected branch switch to refuse overwriting ignored file")
+            return
+        }
+        #expect(GitService.shared.getCurrentBranch(at: repo.path) == "source")
+        #expect(try String(contentsOf: envFile, encoding: .utf8) == "LOCAL_SECRET=keep\n")
+    }
+
+    @Test @MainActor
+    func switchBranchSyncsBranchAndSkipsRestartWhenPostCheckoutHookFails() async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot
+        let repo = try await cloneFixture(in: root.directoryURL)
+        let hooksDirectory = repo.appending(path: ".git/hooks")
+        try FileManager.default.createDirectory(at: hooksDirectory, withIntermediateDirectories: true)
+        let hookURL = hooksDirectory.appending(path: "post-checkout")
+        try "#!/bin/sh\nexit 1\n".write(to: hookURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hookURL.path)
+
+        let startedRecovery = OSAllocatedUnfairLock(initialState: false)
+        let syncedBranch = OSAllocatedUnfairLock(initialState: false)
+        let opResult = await ProjectOperationsManager().switchBranch(
+            at: repo.path,
+            to: "target",
+            projectName: "fixture",
+            category: "Test",
+            cleanCommand: "",
+            isCurrent: { true },
+            stopProcess: { .success(true) },
+            startProcess: {
+                startedRecovery.withLock { $0 = true }
+                return .success(())
+            },
+            autoStart: true,
+            onBranchChanged: {
+                syncedBranch.withLock { $0 = true }
+                return .success(())
+            },
+            onStatusUpdate: { _ in }
+        )
+
+        guard case .failure = opResult else {
+            Issue.record("Expected failing post-checkout hook to return failure")
+            return
+        }
+        #expect(GitService.shared.getCurrentBranch(at: repo.path) == "target")
+        #expect(syncedBranch.withLock { $0 })
+        #expect(!startedRecovery.withLock { $0 })
     }
 }

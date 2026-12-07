@@ -189,7 +189,14 @@ nonisolated struct GitDiffService: Sendable {
             else { throw GitDiffError.unsafePath }
             guard try await review(file, in: snapshot) == expected else { throw GitDiffError.changed }
             try Task.checkCancellation()
-            _ = try await run(["restore", "--source=" + oid, "--staged", "--worktree", "--"] + paths, root)
+            if file.status == .renamed, let oldPath = file.oldPath,
+               file.path.caseInsensitiveCompare(oldPath) == .orderedSame {
+                // Remove the renamed alias before restoring HEAD case so restore does not delete the same inode.
+                _ = try await run(["restore", "--source=" + oid, "--staged", "--worktree", "--", file.path], root)
+                _ = try await run(["restore", "--source=" + oid, "--staged", "--worktree", "--", oldPath], root)
+            } else {
+                _ = try await run(["restore", "--source=" + oid, "--staged", "--worktree", "--"] + paths, root)
+            }
         }
     }
 
