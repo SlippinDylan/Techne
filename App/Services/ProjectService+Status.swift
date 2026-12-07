@@ -72,6 +72,8 @@ extension ProjectService {
         guard statusRequests[snapshot.id] == request else { return }
         statusRequests[snapshot.id] = nil
         guard let index = projects.firstIndex(where: { $0.id == snapshot.id && $0.path == snapshot.path }) else { return }
+        // Staging a file can change discard eligibility without changing the repo-wide count.
+        projects[index].gitStatusRevision += 1
         let branch = status.branch ?? ""
         if projects[index].currentBranch != branch { projects[index].currentBranch = branch }
         if projects[index].uncommittedFileCount != status.fileCount { projects[index].uncommittedFileCount = status.fileCount }

@@ -18,7 +18,7 @@ actor BackgroundWorker {
             return (nil, 0, running)
         }
         let branch = await gitOutput(["branch", "--show-current"], at: path)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let status = await gitOutput(["status", "--porcelain=v1"], at: path)
+        let status = await gitOutput(["--no-optional-locks", "status", "--porcelain=v1"], at: path)
         return (branch, status?.split(separator: "\n").count ?? 0, running)
     }
 }

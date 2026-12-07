@@ -47,7 +47,7 @@ nonisolated enum ProjectDependencyResolver {
         )
     }
 
-    private static func workspaceRoot(for projectURL: URL, fileManager: FileManager) -> URL {
+    static func workspaceRoot(for projectURL: URL, fileManager: FileManager = .default) -> URL {
         if containsLockfile(at: projectURL, fileManager: fileManager) ||
             isWorkspaceManifest(at: projectURL, fileManager: fileManager) {
             return projectURL

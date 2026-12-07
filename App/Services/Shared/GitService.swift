@@ -57,37 +57,6 @@ final class GitService: Sendable {
         return try repository.status().count
     }
 
-    /// 放弃工作目录的所有更改
-    /// - Parameter path: 项目路径
-    /// - Returns: 操作结果
-    nonisolated func discardChanges(at path: String) async -> Result<Void, ProjectServiceError> {
-        // 先恢复已跟踪文件的更改
-        let restoreResult = await executeGitCommand(
-            at: path,
-            arguments: ["restore", "."],
-            operation: AppLocalized("operation.git.restore_changes")
-        )
-
-        // 清理未跟踪的文件
-        let cleanResult = await executeGitCommand(
-            at: path,
-            arguments: ["clean", "-fd"],
-            operation: AppLocalized("operation.git.clean_untracked_files")
-        )
-
-        // 检查两个操作的结果
-        switch (restoreResult, cleanResult) {
-        case (.success, .success):
-            return .success(())
-        case (.failure(let error), _):
-            // restore 失败，返回 restore 的错误
-            return .failure(error)
-        case (_, .failure(let error)):
-            // restore 成功但 clean 失败，返回 clean 的错误
-            return .failure(error)
-        }
-    }
-
     /// 切换分支
     /// - Parameters:
     ///   - path: 项目路径
@@ -150,8 +119,8 @@ final class GitService: Sendable {
         let after: CacheCleanup?
     }
 
-    nonisolated func branchCleanup(at path: String, branch: String, command: String) async throws -> BranchCleanup {
-        let repo = try Repository.open(at: URL(fileURLWithPath: path))
+    nonisolated func branchCleanup(at path: String, repositoryRoot: String? = nil, branch: String, command: String) async throws -> BranchCleanup {
+        let repo = try Repository.open(at: URL(fileURLWithPath: repositoryRoot ?? path))
         let target = try repo.branch.get(named: branch, type: .local).target
         let words = command.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !words.isEmpty else { return BranchCleanup(target: target.id, before: nil, after: nil) }
@@ -235,33 +204,6 @@ final class GitService: Sendable {
     }
 
     // MARK: - Private Helper Methods
-
-    /// 执行 Git 命令的通用方法
-    nonisolated private func executeGitCommand(
-        at path: String,
-        arguments: [String],
-        operation: String
-    ) async -> Result<Void, ProjectServiceError> {
-        let task = Process()
-        task.currentDirectoryURL = URL(fileURLWithPath: path)
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        task.arguments = arguments
-
-        do {
-            let result = try await ProcessUtils.runAndCapture(task)
-            if result.terminationStatus == 0 {
-                return .success(())
-            } else {
-                let errorMessage = String(decoding: result.standardError, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-
-                // 不在这里记录日志，由调用方负责
-                return .failure(.gitOperationFailed(operation: operation, reason: errorMessage))
-            }
-        } catch {
-            // 不在这里记录日志，由调用方负责
-            return .failure(.gitOperationFailed(operation: operation, reason: error.localizedDescription))
-        }
-    }
 
     nonisolated private func detachedHEADDescription(at path: String) -> String? {
         let headURL = URL(fileURLWithPath: path).appendingPathComponent(".git/HEAD")

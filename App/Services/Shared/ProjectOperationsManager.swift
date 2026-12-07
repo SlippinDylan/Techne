@@ -79,21 +79,26 @@ class ProjectOperationsManager {
         let git = GitService.shared
         var needsRecoveryStart = false
         do {
-            let count = try await Task.detached { try git.workingDirectoryFileCount(at: path) }.value
+            // Resolve at action time: the worktree may have changed since the picker opened.
+            guard let repository = try await git.repositoryInfo(at: path) else {
+                throw ProjectServiceError.invalidConfiguration(AppLocalized("此项目不在 Git 仓库中"))
+            }
+            let root = repository.worktreeRoot
+            let count = try await Task.detached { try git.workingDirectoryFileCount(at: root) }.value
             guard isCurrent() else { return .failure(.pathNotFound(path)) }
             onStatusUpdate(count)
             guard count == 0 else {
                 throw ProjectServiceError.gitOperationFailed(operation: AppLocalized("operation.git.switch_branch"),
                                                             reason: AppLocalizedFormat("error.git.uncommitted_files", Int64(count)))
             }
-            let cleanup = try await git.branchCleanup(at: path, branch: branch, command: cleanCommand)
+            let cleanup = try await git.branchCleanup(at: path, repositoryRoot: root, branch: branch, command: cleanCommand)
             guard isCurrent() else { return .failure(.pathNotFound(path)) }
             let wasRunning = try await stopProcess().get()
             guard isCurrent() else { return .failure(.pathNotFound(path)) }
             needsRecoveryStart = wasRunning
             try await cleanup.before?.run(at: path)
             guard isCurrent() else { return .failure(.pathNotFound(path)) }
-            try await Task.detached { git.switchBranch(at: path, to: branch, expectedCommit: cleanup.target) }.value.get()
+            try await Task.detached { git.switchBranch(at: root, to: branch, expectedCommit: cleanup.target) }.value.get()
             guard isCurrent() else { return .failure(.pathNotFound(path)) }
             try onBranchChanged().get()
             try await cleanup.after?.run(at: path)

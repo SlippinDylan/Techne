@@ -8,19 +8,106 @@ struct GitCleanupTests {
         let bundle = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appending(path: "Fixtures/branch-cleanup.bundle")
         let directory = root.appending(path: "repo")
-        for arguments in [["clone", "--quiet", "--branch", "source", bundle.path, directory.path],
-                          ["-C", directory.path, "branch", "target", "origin/target"]] {
-            let git = Process()
-            git.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-            git.arguments = arguments
-            let result = try await ProcessUtils.runAndCapture(git)
-            if result.terminationStatus != 0 {
-                throw NSError(domain: "GitFixture", code: Int(result.terminationStatus), userInfo: [
-                    NSLocalizedDescriptionKey: String(decoding: result.standardError, as: UTF8.self)
-                ])
-            }
-        }
+        try await runGit(["clone", "--quiet", "--branch", "source", bundle.path, directory.path])
+        try await runGit(["-C", directory.path, "branch", "target", "origin/target"])
         return directory
+    }
+
+    private func runGit(_ arguments: [String]) async throws {
+        let git = Process()
+        git.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        git.arguments = arguments
+        let result = try await ProcessUtils.runAndCapture(git)
+        if result.terminationStatus != 0 {
+            throw NSError(domain: "GitFixture", code: Int(result.terminationStatus), userInfo: [
+                NSLocalizedDescriptionKey: String(decoding: result.standardError, as: UTF8.self)
+            ])
+        }
+    }
+
+    @Test
+    func repositoryDetailsDiscoverNestedProjectsAndDistinguishMissingOrigin() async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot.directoryURL
+        let git = GitService.shared
+        #expect(try await git.repositoryInfo(at: root.path) == nil)
+        let repo = try await cloneFixture(in: root)
+        let package = repo.appending(path: "packages/site")
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        let info = try await git.repositoryInfo(at: package.path)
+        #expect(info?.origin?.hasSuffix("branch-cleanup.bundle") == true)
+
+        try await runGit(["-C", repo.path, "remote", "remove", "origin"])
+        let local = try #require(try await git.repositoryInfo(at: package.path))
+        #expect(local.origin == nil)
+    }
+
+    @Test @MainActor
+    func nestedProjectListsAndSwitchesBranchesUsingItsWorktree() async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot
+        let repo = try await cloneFixture(in: root.directoryURL)
+        let package = repo.appending(path: "packages/site")
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        #expect(GitWorkspaceMonitor.externalGitDirectory(for: repo.path) == nil)
+        #expect(GitWorkspaceMonitor.externalGitDirectory(for: package.path) == ProjectPath.canonical(repo.appending(path: ".git").path))
+        let info = try #require(try await GitService.shared.repositoryInfo(at: package.path))
+        #expect(info.worktreeRoot == ProjectPath.canonical(repo.path))
+        let picker = BranchPickerViewModel(projectPath: info.worktreeRoot, currentBranch: "source")
+        await picker.refresh()
+        #expect(picker.branches.contains("target"))
+
+        let service = ProjectService(commandConfigService: .init(persistenceService: .init(filename: "configs.json", root: root)),
+                                     persistenceService: .init(filename: "projects.json", root: root), startupBehavior: .empty)
+        let project = Project(name: "site", path: package.path, type: .devServer)
+        service.projects = [project]
+        try await service.switchBranch(at: package.path, to: "target", autoStart: false).get()
+        #expect(GitService.shared.getCurrentBranch(at: repo.path) == "target")
+        #expect(service.projects.first?.path == package.path)
+        #expect(service.projects.first?.currentBranch == "target")
+    }
+
+    @Test
+    func remoteDisplayStripsOnlyHTTPAuthorityCredentials() {
+        for (raw, display) in [
+            ("https://token@example.com:8443/org/a@b.git", "https://example.com:8443/org/a@b.git"),
+            ("HTTP://user:p%40ss@example.com/repo", "HTTP://example.com/repo"),
+            ("https://[::1]:8443/org/repo", "https://[::1]:8443/org/repo"),
+            ("git@example.com:org/repo.git", "git@example.com:org/repo.git"),
+            ("ssh://git@example.com/org/repo.git", "ssh://git@example.com/org/repo.git")
+        ] {
+            #expect(ProjectRepositoryInfo.displayOrigin(raw) == display)
+        }
+    }
+
+    @Test
+    func discardTargetsOnlyUnstagedAndUntrackedFilesInsideProject() async throws {
+        let session = PreviewPersistenceSession()
+        let repo = try await cloneFixture(in: session.persistenceRoot.directoryURL)
+        let package = repo.appending(path: "packages/site")
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        let sibling = repo.appending(path: "sibling.txt")
+        try Data("keep".utf8).write(to: sibling)
+        let git = GitService.shared
+        #expect(try await git.discardableChanges(at: package.path).isEmpty)
+
+        let untracked = package.appending(path: "new\nfile.txt")
+        try Data().write(to: untracked)
+        let onlyUntracked = try await git.discardableChanges(at: package.path)
+        #expect(!onlyUntracked.tracked && onlyUntracked.untracked)
+        try await git.discardChanges(at: package.path).get()
+        #expect(!FileManager.default.fileExists(atPath: untracked.path))
+
+        let tracked = package.appending(path: "tracked.txt")
+        try Data("staged".utf8).write(to: tracked)
+        try await runGit(["-C", package.path, "add", "--", "tracked.txt"])
+        #expect(try await git.discardableChanges(at: package.path).isEmpty)
+        try Data("unstaged".utf8).write(to: tracked)
+        #expect(try await git.discardableChanges(at: package.path).tracked)
+        try await git.discardChanges(at: package.path).get()
+        #expect(try Data(contentsOf: tracked) == Data("staged".utf8))
+        #expect(try Data(contentsOf: sibling) == Data("keep".utf8))
+        #expect(try await git.discardableChanges(at: package.path).isEmpty)
     }
 
     @Test

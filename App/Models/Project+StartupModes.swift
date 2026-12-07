@@ -1,5 +1,16 @@
 import Foundation
 
+extension ProjectStartupMode {
+    nonisolated static let defaultScriptIDs: Set<String> = ["dev", "dev:weapp", "dev:mp-weixin", "dev:mp", "serve:wx", "serve"]
+
+    var displayTitle: String {
+        if displayName == "默认", id == "default" || (source == .autoDetected && Self.defaultScriptIDs.contains(id)) {
+            return AppLocalized("startup_mode.default")
+        }
+        return displayName
+    }
+}
+
 extension Project {
     nonisolated struct CanonicalStartupConfiguration {
         let startCommand: String

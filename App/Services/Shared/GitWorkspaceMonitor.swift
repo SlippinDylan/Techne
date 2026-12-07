@@ -4,12 +4,10 @@ import libgit2
 
 @MainActor
 final class GitWorkspaceMonitor {
-    private let workspacePath: String
     private let events: Events
     private var stream: FSEventStreamRef?
 
     init(path: String, onNotify: @escaping @Sendable () -> Void) {
-        workspacePath = path
         events = Events(root: path, onNotify: onNotify)
     }
 
@@ -21,7 +19,7 @@ final class GitWorkspaceMonitor {
         )
         let flags = kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagNoDefer
         guard let newStream = FSEventStreamCreate(
-            kCFAllocatorDefault, Self.callback, &context, [workspacePath] as CFArray,
+            kCFAllocatorDefault, Self.callback, &context, events.watchedPaths as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5, FSEventStreamCreateFlags(flags)
         ) else { return }
         FSEventStreamSetDispatchQueue(newStream, events.queue)
@@ -48,6 +46,19 @@ final class GitWorkspaceMonitor {
         events.drain()
         FSEventStreamRelease(stream)
         self.stream = nil
+    }
+
+    // Staging inside a nested package or linked worktree can change only the external Git index.
+    // Project files still have their own stream coverage when a repository is absent or unavailable.
+    nonisolated static func externalGitDirectory(for projectPath: String) -> String? {
+        guard git_libgit2_init() >= 0 else { return nil }
+        defer { git_libgit2_shutdown() }
+        var repo: OpaquePointer?
+        guard git_repository_open_ext(&repo, projectPath, 0, nil) == 0 else { return nil }
+        defer { git_repository_free(repo) }
+        guard let path = git_repository_path(repo) else { return nil }
+        let directory = ProjectPath.canonical(String(cString: path))
+        return directory.hasPrefix(ProjectPath.canonical(projectPath) + "/") ? nil : directory
     }
 
     private nonisolated static let rootArtifacts: Set<Substring> = [
@@ -106,9 +117,12 @@ final class GitWorkspaceMonitor {
         var pending: DispatchWorkItem?
 
         let root: String
+        let externalGitDirectory: String?
+        var watchedPaths: [String] { [root] + (externalGitDirectory.map { [$0] } ?? []) }
 
         init(root: String, onNotify: @escaping @Sendable () -> Void) {
-            self.root = root
+            self.root = ProjectPath.canonical(root)
+            externalGitDirectory = GitWorkspaceMonitor.externalGitDirectory(for: self.root)
             self.onNotify = onNotify
             let bundle = Bundle.main.bundleIdentifier ?? "studio.slippindylan.Techne"
             excludedPath = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
@@ -117,7 +131,13 @@ final class GitWorkspaceMonitor {
 
         func receive(_ paths: [String]) {
             let relevant = excludedPath.isEmpty ? paths : paths.filter { !$0.hasPrefix(excludedPath) }
-            guard GitWorkspaceMonitor.shouldNotify(paths: relevant, root: root) else { return }
+            let indexChanged = externalGitDirectory.map { directory in
+                relevant.contains(directory + "/index") || relevant.contains(directory + "/HEAD")
+            } ?? false
+            let projectEvents = externalGitDirectory.map { directory in
+                relevant.filter { $0 != directory && !$0.hasPrefix(directory + "/") }
+            } ?? relevant
+            guard indexChanged || GitWorkspaceMonitor.shouldNotify(paths: projectEvents, root: root) else { return }
             pending?.cancel()
             let item = DispatchWorkItem(block: onNotify)
             pending = item

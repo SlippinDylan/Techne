@@ -106,7 +106,7 @@ extension ProjectService {
             return .failure(error)
         }
         appendSystemTerminalMessage(
-            AppLocalizedFormat("terminal.project.startup_mode_changed", updatedProject.selectedStartupMode?.displayName ?? AppLocalized("startup_mode.default")),
+            AppLocalizedFormat("terminal.project.startup_mode_changed", updatedProject.selectedStartupMode?.displayTitle ?? AppLocalized("startup_mode.default")),
             for: project.id
         )
         return wasRunning ? await startUnlocked(for: updatedProject) : .success(())

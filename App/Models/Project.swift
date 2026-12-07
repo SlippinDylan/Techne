@@ -85,6 +85,7 @@ struct Project: Identifiable, Codable, Equatable, Sendable {
     var isRunning: Bool = false
     var runningProcessPID: Int32? = nil
     var uncommittedFileCount: Int = 0
+    var gitStatusRevision = 0
     let terminalBuffer: ProjectTerminalBufferStore
     @MainActor var terminalOutput: String {
         get { terminalBuffer.text }
@@ -168,16 +169,7 @@ struct Project: Identifiable, Codable, Equatable, Sendable {
     // MARK: - 计算属性
 
     var displayPath: String {
-        guard !path.isEmpty else { return path }
-        let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path
-        if path.hasPrefix(homeDirectory) {
-            if path == homeDirectory {
-                return "~"
-            } else if path.hasPrefix(homeDirectory + "/") {
-                return "~" + path.dropFirst(homeDirectory.count)
-            }
-        }
-        return path
+        ProjectPath.abbreviate(path)
     }
 
     // MARK: - Equatable

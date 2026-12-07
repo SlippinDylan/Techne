@@ -189,9 +189,8 @@ nonisolated enum PackageManifestAnalyzer {
     }
 
     private static func startupModeDisplayName(_ scriptName: String) -> String {
+        if ProjectStartupMode.defaultScriptIDs.contains(scriptName) { return "默认" }
         switch scriptName {
-        case "dev", "dev:weapp", "dev:mp-weixin", "dev:mp", "serve:wx", "serve":
-            return "默认"
         case "dev:mock", "mock":
             return "Mock"
         case "dev:live":

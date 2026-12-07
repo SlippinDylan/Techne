@@ -427,7 +427,8 @@ struct ProjectSnapshotMigrationTests {
 
         let details = ProjectCommandDetails(project: project)
 
-        let persistedDefaultMode = "默认"
+        let localizedDefaultMode = AppLocalized("startup_mode.default")
+        #expect(project.selectedStartupMode?.displayName == "默认")
         #expect(details.profileDisplayName == AppLocalized("自定义命令"))
         #expect(details.sections.map(\.title) == [
             "当前启动模式",
@@ -441,9 +442,9 @@ struct ProjectSnapshotMigrationTests {
             "安装策略"
         ].map(AppLocalized))
         #expect(details.sections.map(\.value) == [
-            persistedDefaultMode,
+            localizedDefaultMode,
             "pnpm dev:mp-weixin",
-            "\(persistedDefaultMode): pnpm dev:mp-weixin",
+            "\(localizedDefaultMode): pnpm dev:mp-weixin",
             "",
             "",
             "rm -rf dist",
