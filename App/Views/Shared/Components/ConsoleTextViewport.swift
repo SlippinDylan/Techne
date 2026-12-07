@@ -59,7 +59,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
         textView.usesAdaptiveColorMappingForDarkAppearance = !useDarkAppearance
     }
 
-    private func render(in scrollView: NSScrollView, coordinator: Coordinator) {
+    func render(in scrollView: NSScrollView, coordinator: Coordinator) {
         guard let textView = scrollView.documentView as? NSTextView, let storage = textView.textStorage,
               scrollView.contentSize.height > 0, scrollView.contentSize.width > 1 else { return }
         let width = scrollView.contentSize.width
@@ -96,6 +96,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
             if !geometryChanged { appendedRange = NSRange(location: start, length: storage.length - start) }
         case .prepend(let addedCount, let removedTailUTF16):
             if let attributedLines {
+                let previousSelections = textView.selectedRanges
                 let prefix = Self.joinedLines(attributedLines.prefix(addedCount))
                 if storage.length > removedTailUTF16 {
                     prefix.append(NSAttributedString(string: "\n"))
@@ -107,13 +108,12 @@ struct ConsoleTextViewport: NSViewRepresentable {
                 storage.insert(prefix, at: 0)
                 storage.endEditing()
                 let totalLength = storage.length
-                textView.selectedRanges = textView.selectedRanges.compactMap { value in
+                textView.selectedRanges = previousSelections.compactMap { value in
                     let range = value.rangeValue
                     let start = min(range.location + prefix.length, totalLength)
                     let end = min(NSMaxRange(range) + prefix.length, totalLength)
                     return end >= start ? NSValue(range: NSRange(location: start, length: end - start)) : nil
                 }
-                if !geometryChanged { appendedRange = NSRange(location: 0, length: prefix.length) }
             } else {
                 storage.setAttributedString(attributedContent ?? attributed(text))
             }
@@ -157,7 +157,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
         return NSRange(location: start, length: max(0, NSMaxRange(range) - count) - start)
     }
 
-    private func makeScrollView() -> NSScrollView {
+    func makeScrollView() -> NSScrollView {
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false
         scrollView.backgroundColor = .clear
@@ -172,7 +172,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
         return scrollView
     }
 
-    private func makeTextView(padding: CGFloat) -> NSTextView {
+    func makeTextView(padding: CGFloat) -> NSTextView {
         let textContainer = NSTextContainer(
             size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         )

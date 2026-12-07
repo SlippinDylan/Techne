@@ -128,11 +128,24 @@ struct ADBDeployViewModelTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: aapt2.path)
 
         let model = ADBDeployViewModel(
-            environment: [:],
+            environment: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"],
             log: LogService(initialLogs: []),
-            loginShellEnvironment: { ["ANDROID_HOME": sdk.path] }
+            loginShellEnvironment: { ["ANDROID_HOME": sdk.path, "PATH": platformTools.path] }
         )
         #expect(await model.resolvedToolURL(named: "adb") == adb)
         #expect(await model.resolvedToolURL(named: "aapt2") == aapt2)
+
+        let pathOnlySDK = session.persistenceRoot.directoryURL.appending(path: "path-only-bin")
+        try FileManager.default.createDirectory(at: pathOnlySDK, withIntermediateDirectories: true)
+        let customADB = pathOnlySDK.appending(path: "adb")
+        try "#!/bin/sh\nexit 0\n".write(to: customADB, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: customADB.path)
+
+        let pathOnlyModel = ADBDeployViewModel(
+            environment: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"],
+            log: LogService(initialLogs: []),
+            loginShellEnvironment: { ["PATH": pathOnlySDK.path] }
+        )
+        #expect(await pathOnlyModel.resolvedToolURL(named: "adb") == customADB)
     }
 }

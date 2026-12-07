@@ -44,6 +44,14 @@ struct WorkspaceSidebar: View {
             .padding(.bottom, 8)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
+        .background {
+            Button("刷新状态", action: refresh)
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(loading)
+                .frame(width: 0, height: 0)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
         .toolbar(removing: .sidebarToggle)
         .toolbar {
             ToolbarSpacer(.flexible)
@@ -84,7 +92,6 @@ struct WorkspaceSidebar: View {
                 Button("新建浏览器实例", systemImage: "globe") { showingBrowsers = true }
                 Button("刷新状态", systemImage: "arrow.clockwise", action: refresh)
                     .disabled(loading)
-                    .keyboardShortcut("r")
             } label: {
                 Label("项目操作", systemImage: "line.3.horizontal.decrease")
             }
@@ -109,7 +116,6 @@ struct WorkspaceSidebar: View {
             .accessibilityLabel(Text("刷新状态"))
             .disabled(loading)
             .help("刷新状态 (Cmd+R)")
-            .keyboardShortcut("r")
         }
     }
 

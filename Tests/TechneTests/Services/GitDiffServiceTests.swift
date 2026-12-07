@@ -387,4 +387,22 @@ nonisolated final class GitDiffServiceTests: XCTestCase {
         guard case let .text(hunks) = loaded.content else { return XCTFail("Expected on-demand untracked text content") }
         XCTAssertEqual(hunks.first?.lines.map(\.text), ["line1", "line2"])
     }
+
+    func testCaseOnlyRenameRemainsDiscardableWhileSeparateIgnoredOldPathStaysBlocked() async throws {
+        let root = try await clone()
+        _ = try await command(["mv", "-f", "--", "package.json", "PACKAGE.json"], at: root)
+        let caseRenameSnapshot = try await snapshot(root)
+        let caseEntry = try XCTUnwrap(caseRenameSnapshot.files.first { $0.path == "PACKAGE.json" })
+        XCTAssertEqual(caseEntry.status, .renamed)
+        XCTAssertEqual(caseEntry.discard, .restore)
+
+        _ = try await command(["mv", "-f", "--", "PACKAGE.json", "other.json"], at: root)
+        try Data("package.json\n".utf8).write(to: root.appending(path: ".gitignore"))
+        try Data("{\"ignored\":\"local\"}\n".utf8).write(to: root.appending(path: "package.json"))
+
+        let blockedSnapshot = try await snapshot(root)
+        let blockedEntry = try XCTUnwrap(blockedSnapshot.files.first { $0.path == "other.json" })
+        XCTAssertEqual(blockedEntry.status, .renamed)
+        XCTAssertNil(blockedEntry.discard)
+    }
 }

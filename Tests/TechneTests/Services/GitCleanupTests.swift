@@ -335,4 +335,45 @@ struct GitCleanupTests {
         }
         #expect(GitService.shared.getCurrentBranch(at: repo.path) == "source")
     }
+
+    @Test @MainActor
+    func switchBranchRejectsBranchCurrentlyRebasingInAnotherWorktree() async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot
+        let repo = try await cloneFixture(in: root.directoryURL)
+        let linked = root.directoryURL.appending(path: "linked-rebase")
+        try await runGit(["-C", repo.path, "worktree", "add", linked.path, "target"])
+        try await runGit(["-C", linked.path, "config", "user.email", "test@example.com"])
+        try await runGit(["-C", linked.path, "config", "user.name", "Techne Test"])
+        try Data("rebase-a\n".utf8).write(to: linked.appending(path: "rebase.txt"))
+        try await runGit(["-C", linked.path, "add", "rebase.txt"])
+        try await runGit(["-C", linked.path, "commit", "-m", "rebase commit"])
+
+        let editor = Process()
+        editor.executableURL = URL(fileURLWithPath: "/bin/sh")
+        editor.arguments = ["-c", "GIT_SEQUENCE_EDITOR='sed -i \"\" \"1s/^pick /edit /\"' /usr/bin/git -C \"$1\" rebase -i HEAD~1", "sh", linked.path]
+        let rebaseStart = try await ProcessUtils.runAndCapture(editor)
+        #expect(rebaseStart.terminationStatus == 0)
+
+        let service = ProjectService(
+            commandConfigService: .init(persistenceService: .init(filename: "configs.json", root: root)),
+            processService: ProcessService(runtime: .init(
+                processSnapshots: { [] }, processSnapshotForPID: { _ in nil },
+                processIDsInGroup: { _ in [] }, processGroupID: { _ in -1 },
+                sendSignalToProcessGroup: { _, _ in }, sendSignalToProcess: { _, _ in },
+                isProcessRunning: { _ in false }, sleep: { _ in }
+            )),
+            persistenceService: .init(filename: "projects.json", root: root),
+            startupBehavior: .empty
+        )
+        let project = Project(name: "fixture", path: repo.path, type: .devServer)
+        service.projects = [project]
+
+        let result = await service.switchBranch(at: repo.path, to: "target", autoStart: false)
+        guard case .failure = result else {
+            Issue.record("Expected branch switch to reject a branch actively rebasing in another worktree")
+            return
+        }
+        #expect(GitService.shared.getCurrentBranch(at: repo.path) == "source")
+    }
 }

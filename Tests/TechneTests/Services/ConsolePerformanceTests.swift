@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import Testing
@@ -176,5 +177,47 @@ struct ConsolePerformanceTests {
         #expect(update([(d, 3), (c, 4), (b, 6)]) == .prepend(addedCount: 1, removedTailUTF16: 6))
         // Different subset (e.g. filter cleared) falls back cleanly to full replace.
         #expect(update([(d, 3), (c, 4), (b, 6), (a, 5)]) == .replace)
+    }
+
+    @Test
+    func prependingLogLinesPreservesFullDocumentHeightAndShiftsSelectionOnce() {
+        let initialLines = (0..<60).map { index in
+            ConsoleTextViewport.AttributedLine(
+                id: UUID(),
+                content: NSAttributedString(string: "line-\(index) sample log entry")
+            )
+        }
+        let prepended = ConsoleTextViewport.AttributedLine(
+            id: UUID(),
+            content: NSAttributedString(string: "newest")
+        )
+        var viewport = ConsoleTextViewport(
+            text: "",
+            attributedLines: initialLines,
+            isPlaceholder: false,
+            padding: 12,
+            autoScroll: false,
+            useDarkAppearance: true
+        )
+        let scrollView = viewport.makeScrollView()
+        let textView = viewport.makeTextView(padding: 12)
+        scrollView.documentView = textView
+        scrollView.frame = NSRect(x: 0, y: 0, width: 480, height: 220)
+        scrollView.layoutSubtreeIfNeeded()
+
+        let coordinator = viewport.makeCoordinator()
+        viewport.render(in: scrollView, coordinator: coordinator)
+        let initialHeight = textView.frame.height
+        #expect(initialHeight > 500)
+
+        let anchorRange = NSRange(location: 10, length: 6)
+        textView.setSelectedRange(anchorRange)
+
+        viewport.attributedLines = [prepended] + initialLines
+        viewport.render(in: scrollView, coordinator: coordinator)
+
+        #expect(textView.frame.height > initialHeight)
+        let prefixDelta = prepended.utf16Length + 1 // Includes inserted newline separator.
+        #expect(textView.selectedRange() == NSRange(location: anchorRange.location + prefixDelta, length: anchorRange.length))
     }
 }

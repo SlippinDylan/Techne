@@ -314,10 +314,24 @@ final class ADBDeployViewModel {
     private func effectiveEnvironment(merging shellEnv: [String: String]) -> [String: String] {
         guard !shellEnv.isEmpty else { return environment }
         var merged = shellEnv
-        for (key, value) in environment where !value.isEmpty {
+        for (key, value) in environment where !value.isEmpty && key != "PATH" {
             merged[key] = value
         }
+        if let combinedPath = Self.mergedPATH(primary: environment["PATH"], secondary: shellEnv["PATH"]) {
+            merged["PATH"] = combinedPath
+        }
         return merged
+    }
+
+    private static func mergedPATH(primary: String?, secondary: String?) -> String? {
+        var seen = Set<String>()
+        var combined: [String] = []
+        for raw in [primary, secondary].compactMap({ $0 }) {
+            for component in raw.split(separator: ":").map(String.init) where !component.isEmpty && seen.insert(component).inserted {
+                combined.append(component)
+            }
+        }
+        return combined.isEmpty ? nil : combined.joined(separator: ":")
     }
 
     private static func findTool(_ name: String, in env: [String: String]) -> URL? {
@@ -346,7 +360,8 @@ final class ADBDeployViewModel {
 
     private static func resolveLoginShellEnvironment(baseEnvironment: [String: String]) async -> [String: String] {
         let marker = "__TECHNE_ADB_ENV__"
-        let script = "printf '\(marker)\\0%s\\0%s\\0%s' \"${ANDROID_HOME:-}\" \"${ANDROID_SDK_ROOT:-}\" \"${PATH:-}\""
+        // Avoid POSIX parameter expansion so zsh, bash, and fish all execute cleanly.
+        let script = "/usr/bin/printf '\(marker)\\0'; /usr/bin/env -0"
         let process = Process()
         process.executableURL = ShellExecutionEnvironment.shellURL(environment: baseEnvironment)
         process.arguments = ShellExecutionEnvironment.arguments(for: script)
@@ -359,13 +374,17 @@ final class ADBDeployViewModel {
         guard let range = result.standardOutput.range(of: markerData, options: .backwards) else {
             return [:]
         }
-        let fields = result.standardOutput[range.upperBound...].split(separator: 0, maxSplits: 2, omittingEmptySubsequences: false)
-            .map { String(decoding: $0, as: UTF8.self) }
-        guard fields.count == 3 else { return [:] }
+        let targetKeys: Set<String> = ["ANDROID_HOME", "ANDROID_SDK_ROOT", "PATH"]
         var env: [String: String] = [:]
-        if !fields[0].isEmpty { env["ANDROID_HOME"] = fields[0] }
-        if !fields[1].isEmpty { env["ANDROID_SDK_ROOT"] = fields[1] }
-        if !fields[2].isEmpty { env["PATH"] = fields[2] }
+        for record in result.standardOutput[range.upperBound...].split(separator: 0, omittingEmptySubsequences: true) {
+            let line = String(decoding: record, as: UTF8.self)
+            guard let equals = line.firstIndex(of: "=") else { continue }
+            let key = String(line[..<equals])
+            let value = String(line[line.index(after: equals)...])
+            if targetKeys.contains(key), !value.isEmpty {
+                env[key] = value
+            }
+        }
         return env
     }
 

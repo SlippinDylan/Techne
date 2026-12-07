@@ -213,8 +213,19 @@ nonisolated struct GitDiffService: Sendable {
                   GitDiffPaths.contains(url, in: URL(fileURLWithPath: project)) else { return nil }
             var statInfo = stat()
             let existsOnDisk = lstat(url.path, &statInfo) == 0
+            // On case-insensitive APFS, a case-only rename points both names at the same inode.
+            let isCaseAliasOfRenamedFile = file.status == .renamed
+                && target == file.oldPath
+                && existsOnDisk
+                && file.path.caseInsensitiveCompare(target) == .orderedSame
+                && {
+                    var destinationStat = stat()
+                    guard let destinationURL = try? GitDiffPaths.url(file.path, inside: root),
+                          lstat(destinationURL.path, &destinationStat) == 0 else { return false }
+                    return destinationStat.st_dev == statInfo.st_dev && destinationStat.st_ino == statInfo.st_ino
+                }()
             // Never restore a staged deletion or rename source over an on-disk ignored file missing from the diff.
-            if (file.status == .deleted || (file.status == .renamed && target == file.oldPath)) && existsOnDisk {
+            if (file.status == .deleted || (file.status == .renamed && target == file.oldPath)) && existsOnDisk && !isCaseAliasOfRenamedFile {
                 return nil
             }
             if file.status == .untracked, (try? GitEntryIdentity.read(at: url))?.isRegular != true { return nil }
