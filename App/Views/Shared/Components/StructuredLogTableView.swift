@@ -4,6 +4,7 @@ import SwiftUI
 struct StructuredLogTableView: NSViewRepresentable {
     let logs: [LogEntry]
     @Binding var selection: Set<UUID>
+    var useDarkAppearance: Bool = false
 
     private enum Layout {
         static let minimumRowHeight: CGFloat = 24
@@ -12,15 +13,16 @@ struct StructuredLogTableView: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(selection: $selection)
+        Coordinator(selection: $selection, useDarkAppearance: useDarkAppearance)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = makeScrollView()
         let tableView = makeTableView(delegate: context.coordinator)
+        applyAppearance(to: scrollView, tableView: tableView)
         context.coordinator.tableView = tableView
         scrollView.documentView = tableView
-        context.coordinator.update(tableView, logs: logs, selection: $selection)
+        context.coordinator.update(tableView, logs: logs, selection: $selection, useDarkAppearance: useDarkAppearance)
         return scrollView
     }
 
@@ -29,8 +31,15 @@ struct StructuredLogTableView: NSViewRepresentable {
             return
         }
 
+        applyAppearance(to: scrollView, tableView: tableView)
         context.coordinator.tableView = tableView
-        context.coordinator.update(tableView, logs: logs, selection: $selection)
+        context.coordinator.update(tableView, logs: logs, selection: $selection, useDarkAppearance: useDarkAppearance)
+    }
+
+    private func applyAppearance(to scrollView: NSScrollView, tableView: NSTableView) {
+        let appearance = useDarkAppearance ? NSAppearance(named: .darkAqua) : nil
+        scrollView.appearance = appearance
+        tableView.appearance = appearance
     }
 
     private func makeScrollView() -> NSScrollView {
@@ -84,20 +93,25 @@ struct StructuredLogTableView: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         @Binding private var selection: Set<UUID>
+        private var useDarkAppearance: Bool
         fileprivate weak var tableView: NSTableView?
         private var rows = Rows()
 
-        init(selection: Binding<Set<UUID>>) {
+        init(selection: Binding<Set<UUID>>, useDarkAppearance: Bool) {
             self._selection = selection
+            self.useDarkAppearance = useDarkAppearance
         }
 
         private var isApplyingSelection = false
 
-        func update(_ table: NSTableView, logs incoming: [LogEntry], selection binding: Binding<Set<UUID>>) {
+        func update(_ table: NSTableView, logs incoming: [LogEntry], selection binding: Binding<Set<UUID>>,
+                    useDarkAppearance: Bool) {
             _selection = binding
             isApplyingSelection = true
             defer { isApplyingSelection = false }
-            if rows.update(incoming) { table.reloadData() }
+            let themeChanged = self.useDarkAppearance != useDarkAppearance
+            self.useDarkAppearance = useDarkAppearance
+            if rows.update(incoming) || themeChanged { table.reloadData() }
             let indexes = IndexSet(rows.logs.indices.filter { selection.contains(rows.logs[$0].id) })
             if indexes != table.selectedRowIndexes { table.selectRowIndexes(indexes, byExtendingSelection: false) }
         }
@@ -159,6 +173,18 @@ struct StructuredLogTableView: NSViewRepresentable {
         }
 
         private func color(for level: LogLevel) -> NSColor {
+            if useDarkAppearance {
+                switch level {
+                case .info:
+                    return NSColor(calibratedRed: 0.92, green: 0.94, blue: 0.96, alpha: 1)
+                case .success:
+                    return NSColor(calibratedRed: 0.34, green: 0.84, blue: 0.52, alpha: 1)
+                case .warning:
+                    return NSColor(calibratedRed: 0.98, green: 0.74, blue: 0.25, alpha: 1)
+                case .error:
+                    return NSColor(calibratedRed: 0.98, green: 0.45, blue: 0.45, alpha: 1)
+                }
+            }
             switch level {
             case .info:
                 return .labelColor
