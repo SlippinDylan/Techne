@@ -53,18 +53,8 @@ struct ProjectDetailView: View {
                                 showDiff: { tab = .diff }, discard: { confirmDiscard = true })
             case .terminal: ProjectTerminalView(runtime: runtime)
             case .diff:
-                ContentUnavailableView {
-                    Label("变更对比", systemImage: "arrow.left.arrow.right")
-                } description: {
-                    VStack(spacing: 6) {
-                        Text(AppLocalizedFormat("工作目录有 %lld 个未提交的文件", Int64(project.uncommittedFileCount)))
-                        Text("detail.diff_placeholder")
-                    }
-                } actions: {
-                    if project.uncommittedFileCount > 0 {
-                        Button("detail.discard_project_changes", role: .destructive) { confirmDiscard = true }.disabled(!canDiscard)
-                    }
-                }
+                ProjectDiffView(project: project, refreshRevision: refreshRevision, busy: busy,
+                                canDiscardWorkspace: canDiscard, discardWorkspace: discardWorkingTree)
             }
         }
         .navigationTitle(project.name)
@@ -100,14 +90,18 @@ struct ProjectDetailView: View {
         .alert("detail.discard_project_changes", isPresented: $confirmDiscard) {
             Button("取消", role: .cancel) {}
             Button("detail.discard_project_changes", role: .destructive) {
-                perform {
-                    let result = await service.discardChanges(at: project.path)
-                    service.refreshProjectStatusAsync(at: project.path)
-                    return result
-                }
+                discardWorkingTree()
             }
         } message: {
             Text("detail.discard_confirmation")
+        }
+    }
+
+    private func discardWorkingTree() {
+        perform {
+            let result = await service.discardChanges(at: project.path)
+            service.refreshProjectStatusAsync(at: project.path)
+            return result
         }
     }
 
