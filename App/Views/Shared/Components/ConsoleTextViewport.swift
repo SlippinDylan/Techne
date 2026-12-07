@@ -12,6 +12,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
 
     // Embedded consoles follow only at the bottom. The workspace has an explicit toggle.
     var autoScroll: Bool? = nil
+    var useDarkAppearance: Bool = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -19,6 +20,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = makeScrollView()
+        scrollView.appearance = useDarkAppearance ? NSAppearance(named: .darkAqua) : nil
         let textView = makeTextView(padding: padding)
         scrollView.documentView = textView
         let coordinator = context.coordinator
@@ -34,6 +36,7 @@ struct ConsoleTextViewport: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        scrollView.appearance = useDarkAppearance ? NSAppearance(named: .darkAqua) : nil
         context.coordinator.viewport = self
         render(in: scrollView, coordinator: context.coordinator)
     }
@@ -139,9 +142,11 @@ struct ConsoleTextViewport: NSViewRepresentable {
     }
 
     private func attributed(_ text: String) -> NSAttributedString {
-        let textColor = isPlaceholder
-            ? NSColor.secondaryLabelColor
-            : NSColor.labelColor
+        let textColor: NSColor = if useDarkAppearance {
+            isPlaceholder ? NSColor(white: 0.55, alpha: 1) : NSColor(white: 0.92, alpha: 1)
+        } else {
+            isPlaceholder ? NSColor.secondaryLabelColor : NSColor.labelColor
+        }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedSystemFont(ofSize: AppConfig.UI.smallFontSize, weight: .regular),
             .foregroundColor: textColor

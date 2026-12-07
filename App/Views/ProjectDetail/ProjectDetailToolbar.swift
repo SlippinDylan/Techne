@@ -21,7 +21,8 @@ struct ProjectDetailToolbar: ToolbarContent {
                 Text(project.name).font(.headline).lineLimit(1).truncationMode(.middle)
                 ClickablePathLabel(path: project.path)
             }
-            .frame(maxWidth: 200, alignment: .leading)
+            .padding(.leading, 10)
+            .frame(maxWidth: 280, alignment: .leading)
         }
         .sharedBackgroundVisibility(.hidden)
 
@@ -34,7 +35,6 @@ struct ProjectDetailToolbar: ToolbarContent {
             .pickerStyle(.segmented)
             .labelsHidden()
         }
-        .sharedBackgroundVisibility(.hidden)
 
         ToolbarItemGroup(placement: .primaryAction) {
             if busy {
@@ -60,7 +60,13 @@ struct ProjectDetailToolbar: ToolbarContent {
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
-            action("移除项目", "trash", remove).disabled(busy)
+            Button(role: .destructive, action: remove) {
+                Image(systemName: "trash")
+                    .foregroundStyle(busy ? Color.red.opacity(0.4) : Color.red)
+            }
+            .accessibilityLabel(Text("移除项目"))
+            .help("移除项目")
+            .disabled(busy)
         }
     }
 

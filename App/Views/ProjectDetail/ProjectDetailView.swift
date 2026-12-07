@@ -37,6 +37,7 @@ struct ProjectDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Divider()
             ProjectContextStrip(runtime: runtime, repository: repository, busy: busy, openAddress: launchBrowser,
                                 showDiff: { tab = .diff }, switchMode: { mode in
                 perform { await service.switchStartupMode(for: project, to: mode) }
@@ -50,7 +51,7 @@ struct ProjectDetailView: View {
                                 repositoryError: repositoryError, readingRepository: readingRepository,
                                 instances: relatedInstances, canDiscard: canDiscard, weChatInstalled: weChatInstalled,
                                 launchBrowser: launchBrowser, closeInstance: closeInstance,
-                                showDiff: { tab = .diff }, discard: { confirmDiscard = true })
+                                discard: { confirmDiscard = true })
             case .terminal: ProjectTerminalView(runtime: runtime)
             case .diff:
                 ProjectDiffView(project: project, refreshRevision: refreshRevision, busy: busy,

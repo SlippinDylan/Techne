@@ -17,23 +17,27 @@ struct ProjectContextStrip: View {
         HStack(spacing: 12) {
             Text(runtime.profile)
                 .lineLimit(1)
-                .padding(.horizontal, 7).padding(.vertical, 3)
+                .padding(.horizontal, 8).padding(.vertical, 3)
                 .background(.quaternary, in: Capsule())
                 .help(runtime.profile)
-            Button(runtime.address, action: openAddress).disabled(runtime.server == nil)
-            Button {
-                if let pid = runtime.pid, copyProjectText(String(pid)) { copyFeedback = UUID() }
-            } label: {
-                Text(copyFeedback == nil ? "# " + runtime.pidLabel : AppLocalized("已复制"))
-            }
-            .disabled(runtime.pid == nil)
-            Spacer(minLength: 0)
             if !project.availableStartupModes.isEmpty {
                 StartupModePicker(modes: project.availableStartupModes, selectedModeID: project.selectedStartupModeID,
                                   isDisabled: busy, onSelect: switchMode)
             }
             if let repository {
                 branchButton(repository)
+            }
+            Divider().frame(height: 14)
+            Button(runtime.address, action: openAddress)
+                .disabled(runtime.server == nil)
+                .foregroundStyle(runtime.server == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+            Button {
+                if let pid = runtime.pid, copyProjectText(String(pid)) { copyFeedback = UUID() }
+            } label: {
+                Text(copyFeedback == nil ? "# " + runtime.pidLabel : AppLocalized("已复制"))
+            }
+            .disabled(runtime.pid == nil)
+            if repository != nil {
                 Button(action: showDiff) {
                     HStack(spacing: 5) {
                         if project.uncommittedFileCount > 0 { Circle().fill(.orange).frame(width: 5, height: 5) }
@@ -42,6 +46,7 @@ struct ProjectContextStrip: View {
                     .foregroundStyle(project.uncommittedFileCount > 0 ? Color.orange : .secondary)
                 }
             }
+            Spacer(minLength: 0)
         }
         .font(.caption)
         .monospacedDigit()

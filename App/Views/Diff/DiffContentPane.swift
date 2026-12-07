@@ -13,6 +13,7 @@ struct DiffContentPane: View {
     let discardWorkspace: () -> Void
     let retry: () -> Void
     @AppStorage("diff.viewMode") private var mode = DiffViewMode.sideBySide
+    @Namespace private var modeNamespace
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,21 +22,20 @@ struct DiffContentPane: View {
                 let path = change.oldPath.map { "\($0) → \(change.path)" } ?? change.path
                 Text(verbatim: path).lineLimit(1).truncationMode(.middle).help(path)
                 Button("diff.copy_path", systemImage: "doc.on.doc") { copyProjectText(url.path) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
                     .help("diff.copy_path")
-                Button("在访达中打开", systemImage: "folder", action: reveal).help("在访达中打开")
+                Button("在访达中打开", systemImage: "folder", action: reveal)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("在访达中打开")
                 Spacer(minLength: 0)
-                Picker("diff.view_mode", selection: $mode) {
-                    Text("diff.side_by_side").tag(DiffViewMode.sideBySide)
-                    Text("diff.unified").tag(DiffViewMode.unified)
-                }
-                .labelsHidden().pickerStyle(.segmented).fixedSize()
-                Button("diff.discard_file", systemImage: "arrow.uturn.backward", action: discardFile)
-                    .disabled(!canDiscardFile).help(AppLocalized(discardHelp))
-                Button("detail.discard_project_changes", systemImage: "arrow.uturn.backward.circle", action: discardWorkspace)
-                    .disabled(!canDiscardWorkspace).help("detail.discard_project_changes")
+                viewModeToggle
+                discardMenu
             }
-            .labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.small)
-            .padding(.horizontal, 10).frame(height: 38)
+            .controlSize(.small)
+            .padding(.horizontal, 12)
+            .frame(height: 40)
             Divider()
             if !hasHEAD && change.hasStagedChanges {
                 Label("diff.unborn_discard", systemImage: "info.circle")
@@ -83,6 +83,56 @@ struct DiffContentPane: View {
                 }
             }
         }
+    }
+
+    private var viewModeToggle: some View {
+        GlassEffectContainer(spacing: 4) {
+            HStack(spacing: 2) {
+                modeTab(titleKey: "diff.side_by_side", target: .sideBySide)
+                modeTab(titleKey: "diff.unified", target: .unified)
+            }
+            .padding(2)
+            .glassEffect(.regular.interactive(), in: .capsule)
+        }
+    }
+
+    private func modeTab(titleKey: String, target: DiffViewMode) -> some View {
+        let selected = mode == target
+        return Button {
+            withAnimation(.easeInOut(duration: 0.16)) { mode = target }
+        } label: {
+            Text(AppLocalized(titleKey))
+                .font(.caption.weight(selected ? .semibold : .regular))
+                .foregroundStyle(selected ? .primary : .secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background {
+                    if selected {
+                        Capsule()
+                            .fill(Color.primary.opacity(0.10))
+                            .matchedGeometryEffect(id: "diffViewMode", in: modeNamespace)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var discardMenu: some View {
+        Menu {
+            Button("diff.discard_file", systemImage: "doc.badge.minus", role: .destructive, action: discardFile)
+                .disabled(!canDiscardFile)
+            Button("detail.discard_project_changes", systemImage: "folder.badge.minus", role: .destructive, action: discardWorkspace)
+                .disabled(!canDiscardWorkspace)
+        } label: {
+            Label("放弃更改", systemImage: "arrow.uturn.backward")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(canDiscardFile || canDiscardWorkspace ? Color.red : Color.red.opacity(0.45))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(!canDiscardFile && !canDiscardWorkspace)
+        .help(AppLocalized(discardHelp))
     }
 
     private var discardHelp: String {
