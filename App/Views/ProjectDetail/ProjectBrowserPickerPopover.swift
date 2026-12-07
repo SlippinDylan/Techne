@@ -19,11 +19,19 @@ struct ProjectBrowserPickerPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("选择浏览器")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.top, 2)
+            HStack(spacing: 6) {
+                Text("选择浏览器")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                if case .project(let port, _) = target {
+                    Text(verbatim: "localhost:\(port)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 2)
 
             if !loaded {
                 ProgressView()
@@ -46,8 +54,8 @@ struct ProjectBrowserPickerPopover: View {
                 }
             }
         }
-        .padding(8)
-        .frame(width: 240, alignment: .leading)
+        .padding(10)
+        .frame(width: 248, alignment: .leading)
         .task {
             detection.refresh()
             loaded = true
@@ -109,13 +117,13 @@ private struct BrowserPopoverRow: View {
                     Image(nsImage: icon)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .frame(width: 20, height: 20)
+                        .frame(width: 22, height: 22)
                 } else {
                     Image(systemName: "globe")
-                        .frame(width: 20, height: 20)
+                        .frame(width: 22, height: 22)
                 }
                 Text(browser.displayName)
-                    .font(.callout)
+                    .font(.callout.weight(.medium))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if launching {
@@ -131,7 +139,7 @@ private struct BrowserPopoverRow: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .background(hovered ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .background(hovered ? Color.primary.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

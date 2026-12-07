@@ -51,45 +51,95 @@ struct ProjectTerminalView: View {
     }
 
     private func controlsPopover(buffer: ProjectTerminalBufferStore) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 7) {
                 Circle().fill(runtime.running ? Color.green : .secondary).frame(width: 7, height: 7)
-                Text(runtime.status).font(.callout.weight(.medium))
+                Text(runtime.status)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
             }
-            Divider()
-            Button {
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+
+            TerminalPopoverActionRow(
+                title: AppLocalized("在终端打开"),
+                systemImage: "terminal"
+            ) {
                 showingControls = false
                 openTerminal()
-            } label: {
-                Label("在终端打开", systemImage: "terminal")
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            Button {
+            TerminalPopoverActionRow(
+                title: copiedFeedback == nil ? AppLocalized("复制日志") : AppLocalized("已复制"),
+                systemImage: copiedFeedback == nil ? "doc.on.doc" : "checkmark",
+                tint: copiedFeedback == nil ? .primary : .green,
+                disabled: buffer.text.isEmpty
+            ) {
                 if copyProjectText(buffer.text) { copiedFeedback = UUID() }
-            } label: {
-                Label(copiedFeedback == nil ? AppLocalized("复制日志") : AppLocalized("已复制"),
-                      systemImage: copiedFeedback == nil ? "doc.on.doc" : "checkmark")
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .disabled(buffer.text.isEmpty)
 
-            Button {
+            TerminalPopoverActionRow(
+                title: AppLocalized("清空输出"),
+                systemImage: "trash",
+                tint: .red,
+                disabled: buffer.text.isEmpty
+            ) {
                 buffer.replace(with: "")
                 showingControls = false
-            } label: {
-                Label("清空输出", systemImage: "trash")
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .disabled(buffer.text.isEmpty)
 
             Divider()
-            Toggle("自动滚动", isOn: $autoScroll)
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                .padding(.vertical, 4)
+
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down.to.line")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, alignment: .center)
+                Text("自动滚动")
+                    .font(.callout)
+                Spacer(minLength: 4)
+                Toggle("自动滚动", isOn: $autoScroll)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
         }
-        .buttonStyle(.borderless)
-        .padding(12)
-        .frame(width: 210)
+        .padding(10)
+        .frame(width: 220)
+    }
+}
+
+private struct TerminalPopoverActionRow: View {
+    let title: String
+    let systemImage: String
+    var tint: Color = .primary
+    var disabled = false
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .font(.callout)
+                    .foregroundStyle(disabled ? AnyShapeStyle(tint.opacity(0.4)) : (tint == .primary ? AnyShapeStyle(.secondary) : AnyShapeStyle(tint)))
+                    .frame(width: 18, alignment: .center)
+                Text(verbatim: title)
+                    .font(.callout)
+                    .foregroundStyle(disabled ? AnyShapeStyle(.tertiary) : AnyShapeStyle(tint))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(hovered && !disabled ? Color.primary.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .onHover { hovered = $0 }
     }
 }

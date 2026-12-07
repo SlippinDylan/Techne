@@ -5,124 +5,140 @@ struct BranchPickerPopover: View {
     let onSelect: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppConfig.UI.largeSpacing) {
+        VStack(alignment: .leading, spacing: 6) {
             headerView
 
-            Divider()
-
-            contentView
+            if viewModel.visibleBranches.isEmpty {
+                emptyStateView
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(viewModel.visibleBranches, id: \.self) { branch in
+                        BranchPopoverRow(
+                            branch: branch,
+                            isCurrentBranch: branch == viewModel.currentBranch,
+                            onSelect: { onSelect(branch) }
+                        )
+                    }
+                }
+            }
 
             if viewModel.showsPaginationControls {
-                Divider()
                 paginationView
+                    .padding(.top, 2)
             }
         }
-        .padding(AppConfig.UI.largePadding)
-        .frame(width: 320)
+        .padding(10)
+        .frame(width: 268, alignment: .leading)
     }
 
     private var headerView: some View {
-        HStack(spacing: AppConfig.UI.mediumSpacing) {
+        HStack(spacing: 6) {
             Label("切换分支", systemImage: "arrow.branch")
-                .font(.headline)
-
-            Spacer()
-
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
             if viewModel.isLoading {
                 ProgressView()
-                    .controlSize(.small)
+                    .controlSize(.mini)
             }
         }
-    }
-
-    @ViewBuilder
-    private var contentView: some View {
-        if viewModel.visibleBranches.isEmpty {
-            emptyStateView
-        } else {
-            VStack(spacing: AppConfig.UI.smallSpacing) {
-                ForEach(viewModel.visibleBranches, id: \.self) { branch in
-                    branchRow(branch)
-                }
-            }
-        }
+        .padding(.horizontal, 8)
+        .padding(.top, 2)
     }
 
     private var emptyStateView: some View {
-        VStack(alignment: .center, spacing: AppConfig.UI.mediumSpacing) {
+        VStack(spacing: 8) {
             if viewModel.isLoading {
                 ProgressView()
                     .controlSize(.small)
             }
-
             Text(AppLocalized(viewModel.isLoading ? "正在加载分支..." : "未检测到本地分支"))
-                .font(.system(size: AppConfig.UI.mediumFontSize))
+                .font(.caption)
                 .foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity, minHeight: 88)
-    }
-
-    private func branchRow(_ branch: String) -> some View {
-        let isCurrentBranch = branch == viewModel.currentBranch
-
-        return Button {
-            guard isCurrentBranch == false else { return }
-            onSelect(branch)
-        } label: {
-            HStack(spacing: AppConfig.UI.mediumSpacing) {
-                Image(systemName: isCurrentBranch ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: AppConfig.UI.mediumFontSize))
-                    .foregroundStyle(isCurrentBranch ? Color.accentColor : Color.secondary)
-
-                Text(branch)
-                    .font(.system(size: AppConfig.UI.mediumFontSize))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, AppConfig.UI.mediumPadding)
-            .padding(.vertical, AppConfig.UI.mediumSpacing)
-            .background(rowBackground(isCurrentBranch: isCurrentBranch))
-            .clipShape(RoundedRectangle(cornerRadius: AppConfig.UI.mediumCornerRadius))
-            .contentShape(RoundedRectangle(cornerRadius: AppConfig.UI.mediumCornerRadius))
-        }
-        .buttonStyle(.plain)
-        .disabled(isCurrentBranch)
-    }
-
-    private func rowBackground(isCurrentBranch: Bool) -> some ShapeStyle {
-        if isCurrentBranch {
-            return AnyShapeStyle(Color.accentColor.opacity(0.14))
-        }
-
-        return AnyShapeStyle(Color.secondary.opacity(0.08))
+        .frame(maxWidth: .infinity, minHeight: 72)
     }
 
     private var paginationView: some View {
-        HStack(spacing: AppConfig.UI.mediumSpacing) {
-            Button {
-                viewModel.goToPreviousPage()
-            } label: {
-                Image(systemName: "chevron.left")
+        GlassEffectContainer(spacing: 4) {
+            HStack(spacing: 8) {
+                Button {
+                    viewModel.goToPreviousPage()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .disabled(!viewModel.hasPreviousPage)
+
+                Text(viewModel.pageIndicator)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 42)
+
+                Button {
+                    viewModel.goToNextPage()
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .disabled(!viewModel.hasNextPage)
             }
-            .buttonStyle(.borderless)
-            .disabled(viewModel.hasPreviousPage == false)
-
-            Text(viewModel.pageIndicator)
-                .font(.system(size: AppConfig.UI.smallFontSize))
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 48)
-
-            Button {
-                viewModel.goToNextPage()
-            } label: {
-                Image(systemName: "chevron.right")
-            }
-            .buttonStyle(.borderless)
-            .disabled(viewModel.hasNextPage == false)
-
-            Spacer()
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .glassEffect(.regular.interactive(), in: .capsule)
         }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct BranchPopoverRow: View {
+    let branch: String
+    let isCurrentBranch: Bool
+    let onSelect: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button {
+            guard !isCurrentBranch else { return }
+            onSelect()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.branch")
+                    .font(.caption)
+                    .foregroundStyle(isCurrentBranch ? Color.accentColor : .secondary)
+                    .frame(width: 16, alignment: .center)
+
+                Text(verbatim: branch)
+                    .font(.callout.weight(isCurrentBranch ? .semibold : .regular))
+                    .foregroundStyle(isCurrentBranch ? Color.accentColor : .primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                Spacer(minLength: 4)
+
+                if isCurrentBranch {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(backgroundColor, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isCurrentBranch)
+        .help(branch)
+        .onHover { hovered = $0 }
+    }
+
+    private var backgroundColor: Color {
+        if isCurrentBranch { return Color.accentColor.opacity(0.14) }
+        if hovered { return Color.primary.opacity(0.07) }
+        return .clear
     }
 }
 

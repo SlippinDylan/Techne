@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 
 struct AddProjectSheet: View {
     private enum Layout {
-        static let sheetWidth: CGFloat = 700
+        static let sheetWidth: CGFloat = 520
     }
 
     private struct AnalysisRequest: Equatable {
@@ -26,34 +26,44 @@ struct AddProjectSheet: View {
     @State private var projectPath = ""
     @State private var showingFilePicker = false
     @State private var addErrorMessage: String?
-
     @State private var projectAnalysis: Result<ProjectCommandSnapshot, ProjectAnalysisError>?
+    @State private var pendingDrop = PendingPathDrop()
 
     init(projectType: ProjectType, onAdd: @escaping (String, ProjectType) -> Result<Project, ProjectServiceError>) {
         _projectType = State(initialValue: projectType)
         self.onAdd = onAdd
     }
 
+    private var trimmedPath: String {
+        projectPath.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var headerIcon: String {
+        projectType == .devServer ? "macwindow" : "bubble.left.and.text.bubble.right"
+    }
+
     var body: some View {
-        AppSheetContainer(
-            title: AppLocalized(projectType == .devServer ? "添加开发项目" : "添加小程序项目"),
-            primaryTitle: AppLocalized("添加"), primaryAction: add,
-            primaryDisabled: projectPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        ) {
-            Picker("项目类型", selection: $projectType) {
-                ForEach(ProjectType.allCases, id: \.self) { type in Text(type.groupTitle).tag(type) }
+        VStack(spacing: 0) {
+            header
+            Form {
+                configurationSection
+                if !trimmedPath.isEmpty {
+                    analysisSection
+                }
             }
-            .pickerStyle(.segmented)
-            projectPathField
-            ScrollView { autoDetectionSection }.frame(maxHeight: 330)
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .frame(height: formHeight)
+            footer
         }
         .frame(width: Layout.sheetWidth)
+        .animation(.easeInOut(duration: 0.18), value: trimmedPath.isEmpty)
+        .onDrop(of: [UTType.fileURL.identifier], isTargeted: nil, perform: handleDrop)
         .task(id: AnalysisRequest(path: projectPath, type: projectType)) {
             projectAnalysis = nil
-            let path = projectPath.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !path.isEmpty else { return }
+            guard !trimmedPath.isEmpty else { return }
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-            let analysis = await Self.analyze(type: projectType, path: path)
+            let analysis = await Self.analyze(type: projectType, path: trimmedPath)
             if !Task.isCancelled { projectAnalysis = analysis }
         }
         .fileImporter(
@@ -69,7 +79,7 @@ struct AddProjectSheet: View {
             "无法添加项目",
             isPresented: Binding(
                 get: { addErrorMessage != nil },
-                set: { if $0 == false { addErrorMessage = nil } }
+                set: { if !$0 { addErrorMessage = nil } }
             )
         ) {
             Button("确定", role: .cancel) { }
@@ -78,94 +88,162 @@ struct AddProjectSheet: View {
         }
     }
 
-    @concurrent private static func analyze(type: ProjectType, path: String) async -> Result<ProjectCommandSnapshot, ProjectAnalysisError> {
-        ProjectCommandSnapshotResolver.analyzedSnapshot(for: type, path: ProjectPath.canonical(path))
-    }
-
-    private var projectPathField: some View {
-        VStack(alignment: .leading) {
-            Text("项目路径")
-            InteractivePathField(leadingSystemImage: "folder", editablePath: $projectPath,
-                                 placeholder: AppLocalized("请输入项目路径"), browse: { showingFilePicker = true },
-                                 onFile: { result in
-                do {
-                    let url = try result.get()
-                    guard try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
-                        addErrorMessage = AppLocalized("project.choose_folder")
-                        return
-                    }
-                    projectPath = url.path
-                } catch { addErrorMessage = error.localizedDescription }
-            }) { EmptyView() }
+    private var formHeight: CGFloat {
+        guard !trimmedPath.isEmpty else { return 156 }
+        switch projectAnalysis {
+        case .success(let snapshot) where snapshot.runtimeKind != .weChatNative:
+            return 350
+        default:
+            return 236
         }
     }
 
-    private var autoDetectionSection: some View {
-        VStack(alignment: .leading, spacing: AppConfig.UI.mediumSpacing) {
-            Text("添加后会根据项目类型、lockfile 和 package.json scripts 自动生成完整的项目命令快照。")
-                .font(.system(size: AppConfig.UI.smallFontSize))
-                .foregroundStyle(.secondary)
+    private var header: some View {
+        HStack(spacing: 12) {
+            Image(systemName: headerIcon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.tint)
+                .frame(width: 34, height: 34)
+                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+            Text(AppLocalized(projectType == .devServer ? "添加开发项目" : "添加小程序项目"))
+                .font(.title3.weight(.semibold))
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
+        .padding(.bottom, 6)
+    }
 
-            if let analysis = projectAnalysis {
-                Divider()
-                    .padding(.vertical, AppConfig.UI.smallSpacing)
-                switch analysis {
-                case .success(let snapshot):
-                    snapshotRows(snapshot)
-                case .failure(let error):
+    private var configurationSection: some View {
+        Section {
+            Picker("项目类型", selection: $projectType) {
+                ForEach(ProjectType.allCases, id: \.self) { type in
+                    Text(type.groupTitle).tag(type)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            LabeledContent("项目路径") {
+                HStack(spacing: 8) {
+                    Image(systemName: "folder")
+                        .foregroundStyle(.tint)
+                    TextField("请输入项目路径", text: pendingDrop.editableBinding($projectPath))
+                        .textFieldStyle(.plain)
+                    Button("浏览", action: chooseFolder)
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                }
+            }
+        } footer: {
+            Text("添加后会根据项目类型、lockfile 和 package.json scripts 自动生成完整的项目命令快照。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var analysisSection: some View {
+        if let projectAnalysis {
+            switch projectAnalysis {
+            case .success(let snapshot):
+                Section(snapshot.commandProfileName) {
+                    if snapshot.runtimeKind == .weChatNative {
+                        Text("使用微信开发者工具管理打开、关闭和文件监听，无需配置 Shell 命令。")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        commandRow(AppLocalized("启动"), snapshot.startCommand)
+                        ForEach(snapshot.startupModes) { mode in
+                            commandRow(mode.displayTitle, mode.startCommand)
+                        }
+                        commandRow(AppLocalized("安装依赖"), snapshot.installCommand)
+                        commandRow(AppLocalized("构建"), snapshot.buildCommand)
+                        commandRow(AppLocalized("清理"), snapshot.cleanCommand)
+                        commandRow(AppLocalized("停止"), snapshot.stopCommand)
+                    }
+                    commandRow(AppLocalized("丢弃更改"), snapshot.discardChangesCommand)
+                }
+            case .failure(let error):
+                Section {
                     Label(error.localizedDescription, systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: AppConfig.UI.smallFontSize))
+                        .font(.callout)
                         .foregroundStyle(.orange)
                 }
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(AppConfig.UI.largePadding)
-        .background(Color(nsColor: .controlBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: AppConfig.UI.largeCornerRadius))
-    }
-
-    private func snapshotRows(_ snapshot: ProjectCommandSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: AppConfig.UI.smallSpacing) {
-            Text(snapshot.commandProfileName)
-                .font(.system(size: AppConfig.UI.mediumFontSize, weight: .semibold))
-
-            if snapshot.runtimeKind == .weChatNative {
-                Text("使用微信开发者工具管理打开、关闭和文件监听，无需配置 Shell 命令。")
-                    .font(.system(size: AppConfig.UI.smallFontSize))
-                    .foregroundStyle(.secondary)
-            } else {
-                previewRow(AppLocalized("启动"), snapshot.startCommand)
-                if !snapshot.startupModes.isEmpty {
-                    Divider()
-                        .padding(.vertical, AppConfig.UI.smallSpacing)
-                    Text("可选启动模式")
-                        .font(.system(size: AppConfig.UI.smallFontSize, weight: .medium))
-                    ForEach(snapshot.startupModes) { mode in
-                        previewRow(mode.displayTitle, mode.startCommand)
-                    }
+        } else {
+            Section {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Spacer(minLength: 0)
                 }
-                previewRow(AppLocalized("安装依赖"), snapshot.installCommand)
-                previewRow(AppLocalized("构建"), snapshot.buildCommand)
-                previewRow(AppLocalized("清理"), snapshot.cleanCommand)
-                previewRow(AppLocalized("停止"), snapshot.stopCommand)
             }
-            previewRow(AppLocalized("丢弃更改"), snapshot.discardChangesCommand)
         }
     }
 
-    private func previewRow(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: AppConfig.UI.smallFontSize))
-                .foregroundStyle(.secondary)
-
+    private func commandRow(_ title: String, _ value: String) -> some View {
+        LabeledContent {
             Text(value)
-                .font(.system(size: AppConfig.UI.smallFontSize, design: .monospaced))
+                .font(.system(.callout, design: .monospaced))
                 .foregroundStyle(.primary)
                 .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.trailing)
+        } label: {
+            Text(verbatim: title)
         }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            Spacer(minLength: 0)
+            Button("取消") { dismiss() }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+                .keyboardShortcut(.cancelAction)
+            Button("添加", action: add)
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .tint(.accentColor)
+                .keyboardShortcut(.defaultAction)
+                .disabled(trimmedPath.isEmpty)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 18)
+    }
+
+    private func chooseFolder() {
+        pendingDrop.cancel()
+        showingFilePicker = true
+    }
+
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard let provider = providers.first else { return false }
+        let id = pendingDrop.begin()
+        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
+            let url = (item as? URL) ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+            Task { @MainActor in
+                guard pendingDrop.accept(id) else { return }
+                if let url, url.isFileURL {
+                    do {
+                        guard try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+                            addErrorMessage = AppLocalized("project.choose_folder")
+                            return
+                        }
+                        projectPath = url.path
+                    } catch {
+                        addErrorMessage = error.localizedDescription
+                    }
+                } else {
+                    addErrorMessage = (error ?? CocoaError(.fileReadUnknown)).localizedDescription
+                }
+            }
+        }
+        return true
+    }
+
+    @concurrent private static func analyze(type: ProjectType, path: String) async -> Result<ProjectCommandSnapshot, ProjectAnalysisError> {
+        ProjectCommandSnapshotResolver.analyzedSnapshot(for: type, path: ProjectPath.canonical(path))
     }
 
     private func add() {
@@ -174,7 +252,6 @@ struct AddProjectSheet: View {
         case .failure(let error): addErrorMessage = error.localizedDescription
         }
     }
-
 }
 
 #Preview {
