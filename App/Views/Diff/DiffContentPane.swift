@@ -89,6 +89,7 @@ struct DiffContentPane: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var viewModeToggle: some View {
@@ -162,5 +163,6 @@ struct DiffContentPane: View {
                 .buttonStyle(.glass)
                 .buttonBorderShape(.capsule)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

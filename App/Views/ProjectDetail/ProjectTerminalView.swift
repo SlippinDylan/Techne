@@ -33,6 +33,20 @@ struct ProjectTerminalView: View {
             }
         }
         .background(Self.terminalBackground)
+        .overlay(alignment: .top) {
+            if drawerMode == .expanded {
+                // Keep vertical resize cursor strictly on the top divider edge, not across header controls.
+                Color.clear
+                    .frame(height: 6)
+                    .contentShape(Rectangle())
+                    .pointerStyle(.rowResize)
+                    .gesture(
+                        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                            .onChanged { onDragHeight($0.translation.height) }
+                            .onEnded { _ in onDragEnded() }
+                    )
+            }
+        }
         .clipped()
         .colorScheme(.dark)
         .task(id: copiedFeedback) {
@@ -89,7 +103,7 @@ struct ProjectTerminalView: View {
     }
 
     private func expandedHeader(buffer: ProjectTerminalBufferStore) -> some View {
-        let baseHeader = HStack(spacing: 10) {
+        HStack(spacing: 10) {
             HStack(spacing: 7) {
                 Image(systemName: "terminal")
                     .font(.caption)
@@ -158,19 +172,6 @@ struct ProjectTerminalView: View {
         .frame(height: 32)
         .background(Color.white.opacity(0.035))
         .contentShape(Rectangle())
-
-        if drawerMode == .expanded {
-            return AnyView(
-                baseHeader
-                    .pointerStyle(.rowResize)
-                    .gesture(
-                        DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                            .onChanged { onDragHeight($0.translation.height) }
-                            .onEnded { _ in onDragEnded() }
-                    )
-            )
-        }
-        return AnyView(baseHeader)
     }
 
     private func drawerButton(
