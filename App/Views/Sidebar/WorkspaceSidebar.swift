@@ -35,14 +35,6 @@ struct WorkspaceSidebar: View {
                 .padding(.bottom, 10)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(SidebarItem.utilityItems) { pageRow($0) }
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 6)
-            .padding(.bottom, 8)
-        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { sidebarWidth = $0 }
         .background {
             Button("刷新状态", action: refresh)

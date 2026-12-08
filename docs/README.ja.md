@@ -114,7 +114,7 @@ Android SDK Platform-Tools を導入して `adb` を `PATH` から使えるよ�
 
 ## データの保存先
 
-プロジェクト、コマンド設定、ログは次に保存されます。
+プロジェクトとコマンド設定は次に保存されます。
 
 ```bash
 ~/Library/Application Support/studio.slippindylan.Techne/
@@ -124,6 +124,12 @@ Android SDK Platform-Tools を導入して `adb` を `PATH` から使えるよ�
 
 ```bash
 ~/Library/Application Support/studio.slippindylan.Techne/browsers/
+```
+
+操作ログ（`techne.log`、上限 10 MB）は次に保存されます。
+
+```bash
+~/Library/Logs/Techne/
 ```
 
 ## ソースからビルド

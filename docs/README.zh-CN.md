@@ -114,7 +114,7 @@ Techne 会检测已安装的 Safari、Google Chrome、Chrome Beta、Chromium、M
 
 ## 数据位置
 
-项目记录、命令配置和日志存放在：
+项目记录与命令配置存放在：
 
 ```bash
 ~/Library/Application Support/studio.slippindylan.Techne/
@@ -124,6 +124,12 @@ Techne 会检测已安装的 Safari、Google Chrome、Chrome Beta、Chromium、M
 
 ```bash
 ~/Library/Application Support/studio.slippindylan.Techne/browsers/
+```
+
+应用操作日志（`techne.log`，单文件上限 10 MB）存放在：
+
+```bash
+~/Library/Logs/Techne/
 ```
 
 ## 从源码构建

@@ -185,6 +185,8 @@ struct SettingsContentView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 4)
+
+                LoggingSettingsSection()
             }
             .padding(AppConfig.UI.extraLargePadding)
             .frame(maxWidth: .infinity, alignment: .leading)

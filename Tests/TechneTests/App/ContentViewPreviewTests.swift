@@ -4,9 +4,9 @@ import Testing
 
 struct ContentViewPreviewTests {
     @Test
-    func sidebarGroupsKeepUtilityNavigationAtTheBottomInRequiredOrder() {
+    func sidebarGroupsKeepPrimaryNavigationOnly() {
         #expect(SidebarItem.primaryItems == [.devEnvironment, .miniApp, .adbDeploy])
-        #expect(SidebarItem.utilityItems == [.settings, .logs])
+        #expect(SidebarItem.allCases == [.devEnvironment, .miniApp, .adbDeploy])
         #expect(SettingsPane.allCases == [.general, .about])
     }
 

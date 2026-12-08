@@ -123,53 +123,6 @@ struct ConsolePanelStyleTests {
         #expect(abs(measuredHeight - expectedHeight) <= 2)
     }
 
-    @Test
-    func logViewFiltersByLevelAndSearchText() {
-        let infoLog = LogEntry(level: .info, message: "Server started", category: "Runtime")
-        let errorLog = LogEntry(level: .error, message: "Port conflict", category: "Runtime")
-
-        let filtered = LogView.filter([infoLog, errorLog], level: .error, searchText: "conflict")
-
-        #expect(filtered.map(\.id) == [errorLog.id])
-    }
-
-    @MainActor
-    @Test
-    func logViewWithEntriesRendersUnifiedTextViewportBackedByAppKitTextView() {
-        let logService = makeTestLogService(logs: [
-            LogEntry(level: .info, message: "Structured row", category: "ConsolePanelStyleTests")
-        ])
-
-        let hostedView = makeHostedLogView(logService: logService)
-
-        #expect(hostedView.containsDescendant(ofType: NSTextView.self))
-    }
-
-    @MainActor
-    @Test
-    func emptyLogViewWithoutEntriesDoesNotRenderTextView() {
-        let logService = makeTestLogService(logs: [])
-
-        let hostedView = makeHostedLogView(logService: logService)
-
-        #expect(hostedView.containsDescendant(ofType: NSTextView.self) == false)
-    }
-
-    @MainActor
-    @Test
-    func logViewAttributedTextAppliesDistinctColorsByLevel() {
-        let entries = [
-            LogEntry(level: .info, message: "Info line"),
-            LogEntry(level: .success, message: "Success line"),
-            LogEntry(level: .error, message: "Error line")
-        ]
-        let attributed = LogView.attributedText(for: entries)
-
-        #expect(attributed.string.contains("Info line"))
-        #expect(attributed.string.contains("Success line"))
-        #expect(attributed.string.contains("Error line"))
-    }
-
     @MainActor
     @Test
     func terminalPanelUsesNativeScrollViewHost() {
@@ -287,57 +240,6 @@ struct ConsolePanelStyleTests {
     }
 
     @MainActor
-    @Test
-    func logViewUsesNativeScrollViewHost() {
-        let logService = makeTestLogService(logs: (0..<40).map { index in
-            LogEntry(level: .info, message: "Structured row \(index)", category: "ConsolePanelStyleTests")
-        })
-
-        let hostedView = makeHostedLogView(logService: logService)
-
-        guard let scrollView = hostedView.firstDescendantScrollView(),
-              scrollView.documentView is NSTextView else {
-            Issue.record("Expected log view to host an NSScrollView backed by NSTextView.")
-            return
-        }
-
-        expectStandardAppKitScrollView(scrollView)
-    }
-
-    @MainActor
-    @Test
-    func logViewWrapsLongEntriesInsteadOfTruncatingToSingleLine() {
-        let longMessage = Array(
-            repeating: "A long structured log message should remain fully readable in the viewport.",
-            count: 8
-        ).joined(separator: " ")
-        let logService = makeTestLogService(logs: [
-            LogEntry(level: .warning, message: longMessage, category: "ConsolePanelStyleTests")
-        ])
-
-        let hostedView = makeHostedLogView(logService: logService)
-        guard let textView = hostedView.firstDescendant(ofType: NSTextView.self) else {
-            Issue.record("Expected log view to host an NSTextView.")
-            return
-        }
-
-        flushHostedView(hostedView)
-
-        #expect(textView.isHorizontallyResizable == false)
-        #expect(textView.frame.height > 24)
-    }
-
-    @MainActor
-    private func makeHostedLogView(logService: LogService) -> NSView {
-        makeHostedView(
-            rootView: LogView()
-                .environment(logService)
-                .frame(width: 900, height: 700),
-            frame: NSRect(x: 0, y: 0, width: 900, height: 700)
-        )
-    }
-
-    @MainActor
     private func makeHostedView<Content: View>(
         rootView: Content,
         frame: NSRect = NSRect(x: 0, y: 0, width: 900, height: 700)
@@ -362,11 +264,6 @@ struct ConsolePanelStyleTests {
         hostingView.layoutSubtreeIfNeeded()
 
         return hostingView
-    }
-
-    @MainActor
-    private func makeTestLogService(logs: [LogEntry]) -> LogService {
-        LogService(initialLogs: logs)
     }
 
     @MainActor

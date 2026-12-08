@@ -187,7 +187,7 @@ struct ProjectDetailView: View {
 
     private func terminalHeight(total: CGFloat, clamped: CGFloat) -> CGFloat {
         switch drawerMode {
-        case .collapsed: return 31
+        case .collapsed: return 35
         case .expanded: return clamped
         case .maximized: return max(total, 1)
         }

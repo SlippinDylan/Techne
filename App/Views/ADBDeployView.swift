@@ -287,47 +287,34 @@ struct ADBDeployView: View {
 
                 Spacer()
 
-                Button {
+                DarkDrawerIconButton(
+                    titleKey: copyFeedback == nil ? "复制日志" : "logs.copied",
+                    systemImage: copyFeedback == nil ? "doc.on.doc" : "checkmark",
+                    tint: copyFeedback == nil ? .white.opacity(0.78) : .green
+                ) {
                     copyConsoleOutput()
-                } label: {
-                    Image(systemName: copyFeedback == nil ? "doc.on.doc" : "checkmark")
-                        .font(.caption)
-                        .foregroundStyle(copyFeedback == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.green))
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help(copyFeedback == nil ? "复制日志" : "logs.copied")
 
-                Button {
+                DarkDrawerIconButton(
+                    titleKey: "清除日志",
+                    systemImage: "trash",
+                    tint: .red.opacity(0.9),
+                    disabled: viewModel.isDeploying
+                ) {
                     viewModel.clearTerminal()
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help("清除日志")
-                .disabled(viewModel.isDeploying)
 
-                Button {
+                DarkDrawerIconButton(
+                    titleKey: consoleExpanded ? "收起终端" : "展开终端",
+                    systemImage: consoleExpanded ? "chevron.down" : "chevron.up"
+                ) {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         consoleExpanded.toggle()
                     }
-                } label: {
-                    Image(systemName: consoleExpanded ? "chevron.down" : "chevron.up")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help(consoleExpanded ? "收起终端" : "展开终端")
             }
             .padding(.horizontal, 14)
-            .frame(height: 32)
+            .frame(height: 36)
             .background(consoleDarkBackground)
 
             if consoleExpanded {

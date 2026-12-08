@@ -35,6 +35,32 @@ enum LogLevel: String, Codable, Sendable {
     }
 }
 
+/// 持久化最低日志等级
+enum LogMinimumLevel: String, CaseIterable, Codable, Sendable {
+    case info
+    case warning
+    case error
+
+    var displayName: String {
+        switch self {
+        case .info: return AppLocalized("log_level.info")
+        case .warning: return AppLocalized("log_level.warning")
+        case .error: return AppLocalized("log_level.error")
+        }
+    }
+
+    func includes(_ level: LogLevel) -> Bool {
+        switch self {
+        case .info:
+            return true
+        case .warning:
+            return level == .warning || level == .error
+        case .error:
+            return level == .error
+        }
+    }
+}
+
 /// 日志条目
 struct LogEntry: Identifiable, Codable, Sendable {
     let id: UUID
@@ -59,42 +85,24 @@ struct LogEntry: Identifiable, Codable, Sendable {
         "[\(formattedTimestamp)] [\(level.displayName)] [\(category)] \(message)"
     }
 
-    enum CodingKeys: String, CodingKey {
-        case id, timestamp, level, message, category
-    }
-
-    nonisolated init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = try container.decode(UUID.self, forKey: .id)
-        self.timestamp = try container.decode(Date.self, forKey: .timestamp)
-        self.level = try container.decode(LogLevel.self, forKey: .level)
-        self.message = try container.decode(String.self, forKey: .message)
-        self.category = try container.decode(String.self, forKey: .category)
-    }
-
-    nonisolated func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(id, forKey: .id)
-        try container.encode(timestamp, forKey: .timestamp)
-        try container.encode(level, forKey: .level)
-        try container.encode(message, forKey: .message)
-        try container.encode(category, forKey: .category)
+    func formattedFileLine(using formatter: DateFormatter) -> String {
+        "[\(formatter.string(from: timestamp))] [\(level.rawValue)] [\(category)] \(message)\n"
     }
 }
 
 // MARK: - 全局日志入口 (解决 Swift 6 静态属性隔离冲突)
 
 /// 全局日志辅助函数
-func AppLogInfo(_ message: String, category: String = "General") { 
+func AppLogInfo(_ message: String, category: String = "General") {
     Task { @MainActor in LogService.shared.addLog(level: .info, message: message, category: category) }
 }
-func AppLogSuccess(_ message: String, category: String = "General") { 
+func AppLogSuccess(_ message: String, category: String = "General") {
     Task { @MainActor in LogService.shared.addLog(level: .success, message: message, category: category) }
 }
-func AppLogWarning(_ message: String, category: String = "General") { 
+func AppLogWarning(_ message: String, category: String = "General") {
     Task { @MainActor in LogService.shared.addLog(level: .warning, message: message, category: category) }
 }
-func AppLogError(_ message: String, category: String = "General") { 
+func AppLogError(_ message: String, category: String = "General") {
     Task { @MainActor in LogService.shared.addLog(level: .error, message: message, category: category) }
 }
 
@@ -102,36 +110,77 @@ func AppLogError(_ message: String, category: String = "General") {
 @MainActor
 @Observable
 final class LogService {
-    // 使用 MainActor 隔离单例，这是最安全的
     static let shared = LogService()
 
-    var logs: [LogEntry] = []
-    private let maxLogCount = 500
-    private let persistenceService: PersistenceService<LogEntry>?
+    nonisolated static let defaultMaxFileSizeBytes = 10 * 1024 * 1024
+    private static let minimumLevelDefaultsKey = "logging.minimumLevel"
 
-    typealias WriteLogs = @Sendable ([LogEntry], URL) -> Result<Void, ProjectServiceError>
-    private let writeLogs: WriteLogs
-    private let writer = DispatchQueue(label: "Techne.LogPersistence", qos: .utility)
-    @ObservationIgnored private var pendingSave: Task<Void, Never>?
-    @ObservationIgnored private var revision = 0
-    @ObservationIgnored private var savedRevision = 0
-
-    private(set) var persistenceError: ProjectServiceError?
-
-    init(persistenceService: PersistenceService<LogEntry> = PersistenceService(filename: "logs.json"),
-         writeLogs: @escaping WriteLogs = PersistenceService<LogEntry>.write) {
-        self.writeLogs = writeLogs
-        self.persistenceService = persistenceService
-        do {
-            logs = try persistenceService.load()
-        } catch {
-            report(error)
-        }
+    nonisolated static func defaultLogDirectoryURL(fileManager: FileManager = .default) -> URL {
+        fileManager.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/Techne", isDirectory: true)
     }
 
-    init(initialLogs: [LogEntry]) {
-        writeLogs = PersistenceService<LogEntry>.write
-        persistenceService = nil
+    nonisolated static func defaultLogFileURL(fileManager: FileManager = .default) -> URL {
+        defaultLogDirectoryURL(fileManager: fileManager).appendingPathComponent("techne.log")
+    }
+
+    enum WriteOperation: Sendable {
+        case append([String])
+        case clear
+    }
+
+    typealias WriteLog = @Sendable (_ operation: WriteOperation, _ url: URL, _ maxBytes: Int) -> Result<Int64, ProjectServiceError>
+
+    var logs: [LogEntry] = []
+    var minimumLevel: LogMinimumLevel {
+        didSet {
+            userDefaults.set(minimumLevel.rawValue, forKey: Self.minimumLevelDefaultsKey)
+        }
+    }
+    let logFileURL: URL?
+    let maxFileSizeBytes: Int
+    private(set) var logFileSizeBytes: Int64 = 0
+    private(set) var persistenceError: ProjectServiceError?
+
+    private let maxLogCount = 500
+    private let userDefaults: UserDefaults
+    private let writeLog: WriteLog
+    private let writer = DispatchQueue(label: "Techne.LogPersistence", qos: .utility)
+    @ObservationIgnored private var pendingLines: [String] = []
+    @ObservationIgnored private var pendingSave: Task<Void, Never>?
+    @ObservationIgnored private var revision = 0
+    @ObservationIgnored private let fileTimestampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        return formatter
+    }()
+
+    init(
+        logFileURL: URL = LogService.defaultLogFileURL(),
+        maxFileSizeBytes: Int = LogService.defaultMaxFileSizeBytes,
+        userDefaults: UserDefaults = .standard,
+        writeLog: @escaping WriteLog = LogService.defaultWriteLog
+    ) {
+        self.logFileURL = logFileURL
+        self.maxFileSizeBytes = max(maxFileSizeBytes, 1)
+        self.userDefaults = userDefaults
+        self.writeLog = writeLog
+        if let raw = userDefaults.string(forKey: Self.minimumLevelDefaultsKey),
+           let stored = LogMinimumLevel(rawValue: raw) {
+            self.minimumLevel = stored
+        } else {
+            self.minimumLevel = .info
+        }
+        self.logFileSizeBytes = Self.existingFileSize(at: logFileURL)
+    }
+
+    init(initialLogs: [LogEntry], userDefaults: UserDefaults = .standard) {
+        self.logFileURL = nil
+        self.maxFileSizeBytes = Self.defaultMaxFileSizeBytes
+        self.userDefaults = userDefaults
+        self.writeLog = Self.defaultWriteLog
+        self.minimumLevel = .info
         self.logs = initialLogs
     }
 
@@ -143,38 +192,74 @@ final class LogService {
     func error(_ message: String, category: String = "General") { addLog(level: .error, message: message, category: category) }
 
     func clearLogs() throws(ProjectServiceError) {
-        try writeImmediately([]).get()
+        if let logFileURL {
+            let result = executeSync(.clear, at: logFileURL)
+            try result.get()
+        }
         pendingSave?.cancel()
         pendingSave = nil
+        pendingLines.removeAll()
         revision += 1
-        savedRevision = revision
         logs.removeAll()
+        logFileSizeBytes = 0
+    }
+
+    func prepareLogFileForViewing() throws(ProjectServiceError) -> URL {
+        guard let logFileURL else {
+            throw .persistenceFailed("Log file path is unavailable.")
+        }
+        try flush().get()
+        if !FileManager.default.fileExists(atPath: logFileURL.path) {
+            _ = try executeSync(.clear, at: logFileURL).get()
+        } else {
+            logFileSizeBytes = Self.existingFileSize(at: logFileURL)
+        }
+        return logFileURL
+    }
+
+    func exportLogData() throws(ProjectServiceError) -> Data {
+        let url = try prepareLogFileForViewing()
+        do {
+            return try Data(contentsOf: url)
+        } catch {
+            throw .persistenceFailed(error.localizedDescription)
+        }
     }
 
     // MARK: - Internal Methods
 
     func addLog(level: LogLevel, message: String, category: String) {
+        guard minimumLevel.includes(level) else { return }
         let entry = LogEntry(level: level, message: message, category: category)
         logs.insert(entry, at: 0)
         if logs.count > maxLogCount { logs.removeLast(logs.count - maxLogCount) }
-        guard let persistenceService, persistenceService.loadError == nil else { return }
+
+        guard let logFileURL else { return }
+        pendingLines.append(entry.formattedFileLine(using: fileTimestampFormatter))
         revision += 1
         pendingSave?.cancel()
         pendingSave = Task { [self] in
             do { try await Task.sleep(for: .seconds(AppConfig.Persistence.saveDebounce)) }
             catch { return }
             let version = revision
-            let entries = logs
-            let url = persistenceService.storageURL
-            writer.async { [writeLogs] in
-                let result = writeLogs(entries, url)
+            let lines = pendingLines
+            pendingLines.removeAll()
+            guard !lines.isEmpty else { return }
+            let maxBytes = maxFileSizeBytes
+            writer.async { [writeLog] in
+                let result = writeLog(.append(lines), logFileURL, maxBytes)
                 Task { @MainActor [weak self] in
-                    guard let self, self.revision == version else { return }
+                    guard let self else { return }
                     switch result {
-                    case .success:
-                        self.savedRevision = version
-                        self.persistenceError = nil
-                    case .failure(let error): self.report(error)
+                    case .success(let size):
+                        if self.revision == version {
+                            self.logFileSizeBytes = size
+                            self.persistenceError = nil
+                        }
+                    case .failure(let error):
+                        if self.revision == version {
+                            self.report(error)
+                        }
                     }
                 }
             }
@@ -185,23 +270,22 @@ final class LogService {
     func flush() -> Result<Void, ProjectServiceError> {
         pendingSave?.cancel()
         pendingSave = nil
-        if let error = persistenceService?.loadError { return .failure(error) }
-        guard revision != savedRevision else { return .success(()) }
-        // Ignore completions from writes queued before this barrier.
+        guard let logFileURL, !pendingLines.isEmpty else { return .success(()) }
+        let lines = pendingLines
+        pendingLines.removeAll()
         revision += 1
-        let result = writeImmediately(logs)
-        if case .success = result { savedRevision = revision }
-        return result
+        return executeSync(.append(lines), at: logFileURL).map { _ in () }
     }
 
-    private func writeImmediately(_ entries: [LogEntry]) -> Result<Void, ProjectServiceError> {
-        guard let persistenceService else { return .success(()) }
-        if let error = persistenceService.loadError { return .failure(error) }
-        let url = persistenceService.storageURL
-        let result = writer.sync { writeLogs(entries, url) }
+    private func executeSync(_ operation: WriteOperation, at url: URL) -> Result<Int64, ProjectServiceError> {
+        let maxBytes = maxFileSizeBytes
+        let result = writer.sync { writeLog(operation, url, maxBytes) }
         switch result {
-        case .success: persistenceError = nil
-        case .failure(let error): report(error)
+        case .success(let size):
+            logFileSizeBytes = size
+            persistenceError = nil
+        case .failure(let error):
+            report(error)
         }
         return result
     }
@@ -209,5 +293,70 @@ final class LogService {
     private func report(_ error: ProjectServiceError) {
         persistenceError = error
         Logger().error("\(error.localizedDescription)")
+    }
+
+    nonisolated private static func existingFileSize(at url: URL) -> Int64 {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+    }
+
+    @Sendable
+    nonisolated static func defaultWriteLog(
+        operation: WriteOperation,
+        url: URL,
+        maxBytes: Int
+    ) -> Result<Int64, ProjectServiceError> {
+        do {
+            let fileManager = FileManager.default
+            try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+            switch operation {
+            case .clear:
+                try Data().write(to: url, options: .atomic)
+                return .success(0)
+
+            case .append(let lines):
+                let payload = Data(lines.joined().utf8)
+                guard !payload.isEmpty else {
+                    return .success(existingFileSize(at: url))
+                }
+                if !fileManager.fileExists(atPath: url.path) {
+                    let initial = trimmedTail(of: payload, maxBytes: maxBytes)
+                    try initial.write(to: url, options: .atomic)
+                    return .success(Int64(initial.count))
+                }
+
+                let currentSize = existingFileSize(at: url)
+                if currentSize + Int64(payload.count) <= Int64(maxBytes) {
+                    let handle = try FileHandle(forWritingTo: url)
+                    defer { try? handle.close() }
+                    try handle.seekToEnd()
+                    try handle.write(contentsOf: payload)
+                    return .success(currentSize + Int64(payload.count))
+                }
+
+                var combined = (try? Data(contentsOf: url)) ?? Data()
+                combined.append(payload)
+                let trimmed = trimmedTail(of: combined, maxBytes: maxBytes)
+                try trimmed.write(to: url, options: .atomic)
+                return .success(Int64(trimmed.count))
+            }
+        } catch {
+            return .failure(.persistenceFailed(error.localizedDescription))
+        }
+    }
+
+    nonisolated private static func trimmedTail(of data: Data, maxBytes: Int) -> Data {
+        guard data.count > maxBytes else { return data }
+        let targetKeep = max(maxBytes / 2, 1)
+        let preferredStart = data.count - targetKeep
+        if let newlineIndex = data[preferredStart...].firstIndex(of: 0x0A) {
+            let lineStart = data.index(after: newlineIndex)
+            if lineStart < data.endIndex {
+                return Data(data[lineStart...])
+            }
+        }
+        // Fallback when the newest line alone exceeds targetKeep.
+        return Data(data.suffix(maxBytes))
     }
 }

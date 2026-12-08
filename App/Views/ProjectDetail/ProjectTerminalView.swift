@@ -36,9 +36,10 @@ struct ProjectTerminalView: View {
         .background(Self.terminalBackground)
         .overlay(alignment: .top) {
             if drawerMode == .expanded {
-                // Keep vertical resize cursor strictly on the top divider edge, not across header controls.
+                // Keep vertical resize cursor strictly on the top divider edge without covering the 26pt header buttons.
                 Color.clear
-                    .frame(height: 6)
+                    .frame(height: 5)
+                    .offset(y: -2)
                     .contentShape(Rectangle())
                     .pointerStyle(.rowResize)
                     .gesture(
@@ -100,7 +101,7 @@ struct ProjectTerminalView: View {
             }
         }
         .padding(.horizontal, 14)
-        .frame(height: 30)
+        .frame(height: 34)
     }
 
     private func expandedHeader(buffer: ProjectTerminalBufferStore) -> some View {
@@ -170,7 +171,7 @@ struct ProjectTerminalView: View {
             }
         }
         .padding(.horizontal, 14)
-        .frame(height: 32)
+        .frame(height: 36)
         .background(Color.white.opacity(0.035))
         .contentShape(Rectangle())
     }
@@ -178,19 +179,17 @@ struct ProjectTerminalView: View {
     private func drawerButton(
         titleKey: String,
         systemImage: String,
-        tint: Color = .white.opacity(0.72),
+        tint: Color = .white.opacity(0.78),
         disabled: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
-        Button(AppLocalized(titleKey), systemImage: systemImage, action: action)
-            .labelStyle(.iconOnly)
-            .buttonStyle(.plain)
-            .font(.caption)
-            .foregroundStyle(disabled ? tint.opacity(0.35) : tint)
-            .disabled(disabled)
-            .help(AppLocalized(titleKey))
-            .frame(width: 22, height: 22)
-            .contentShape(Rectangle())
+        DarkDrawerIconButton(
+            titleKey: titleKey,
+            systemImage: systemImage,
+            tint: tint,
+            disabled: disabled,
+            action: action
+        )
     }
 
     private func latestOutputLine(in text: String) -> String? {

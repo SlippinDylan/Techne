@@ -153,7 +153,7 @@ struct MainWindowCoordinatorTests {
 
     @Test
     @MainActor
-    func showSettingsAboutStoresSidebarAndPaneIntentUntilConsumed() {
+    func requestSettingsPaneStoresTargetPaneUntilConsumed() {
         let navigation = MainWindowNavigationCoordinator(
             makeWindowCoordinator: { openWindow in
                 MainWindowCoordinator(
@@ -164,11 +164,10 @@ struct MainWindowCoordinatorTests {
                 )
             }
         )
-        navigation.registerOpenMainWindowAction { }
 
-        navigation.showMainWindow(selecting: .settings, settingsPane: .about)
+        navigation.requestSettingsPane(.about)
 
-        #expect(navigation.consumePendingSidebarItem() == .settings)
+        #expect(navigation.consumePendingSidebarItem() == nil)
         #expect(navigation.consumePendingSettingsPane() == .about)
         #expect(navigation.consumePendingSettingsPane() == nil)
     }

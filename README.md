@@ -114,7 +114,7 @@ Install Android SDK Platform-Tools so `adb` is available in `PATH`, connect an A
 
 ## Data locations
 
-Project records, command configurations, and logs are stored under:
+Project records and command configurations are stored under:
 
 ```bash
 ~/Library/Application Support/studio.slippindylan.Techne/
@@ -124,6 +124,12 @@ Managed Chromium instances keep their profile directories and tracking files und
 
 ```bash
 ~/Library/Application Support/studio.slippindylan.Techne/browsers/
+```
+
+Application logs (`techne.log`, capped at 10 MB) are written to:
+
+```bash
+~/Library/Logs/Techne/
 ```
 
 ## Build from source

@@ -24,6 +24,11 @@ final class MainWindowNavigationCoordinator {
         openMainWindowAction = action
     }
 
+    func requestSettingsPane(_ pane: SettingsPane) {
+        pendingSettingsPane = pane
+        selectionRevision &+= 1
+    }
+
     func showMainWindow(
         selecting sidebarItem: SidebarItem? = nil,
         settingsPane: SettingsPane? = nil

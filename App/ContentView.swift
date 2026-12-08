@@ -147,9 +147,6 @@ struct ContentView: View {
                 }
             }
         case .adbDeploy: ADBDeployView(viewModel: adb)
-        case .settings:
-            SettingsContentView(projectService: projectService, commandConfigService: commandConfigService, updateController: updateController)
-        case .logs: LogView()
         }
     }
 

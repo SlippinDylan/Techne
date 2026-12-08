@@ -114,7 +114,7 @@ Techne обнаруживает установленные Safari, Google Chrome
 
 ## Где хранятся данные
 
-Записи проектов, настройки команд и журналы хранятся в:
+Записи проектов и настройки команд хранятся в:
 
 ```bash
 ~/Library/Application Support/studio.slippindylan.Techne/
@@ -124,6 +124,12 @@ Profile и файлы отслеживания управляемых экзем
 
 ```bash
 ~/Library/Application Support/studio.slippindylan.Techne/browsers/
+```
+
+Журналы приложения (`techne.log`, до 10 МБ) сохраняются в:
+
+```bash
+~/Library/Logs/Techne/
 ```
 
 ## Сборка из исходников

@@ -53,34 +53,29 @@ struct TechneApp: App {
             TechneAppCommands()
             ProjectDetailCommands()
         }
+
+        Settings {
+            SettingsContentView(
+                projectService: projectService,
+                commandConfigService: commandConfigService,
+                updateController: updateController
+            )
+            .environment(launchSettings)
+            .environment(mainWindowNavigationCoordinator)
+            .environment(LogService.shared)
+            .frame(width: 680, height: 580)
+        }
     }
 }
 
 struct TechneAppCommands: Commands {
+    @Environment(\.openSettings) private var openSettings
+
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
             Button("关于 Techne") {
-                MainWindowNavigationCoordinator.shared.showMainWindow(
-                    selecting: .settings,
-                    settingsPane: .about
-                )
-            }
-        }
-
-        CommandGroup(replacing: .appSettings) {
-            Button("设置…") {
-                MainWindowNavigationCoordinator.shared.showMainWindow(
-                    selecting: .settings,
-                    settingsPane: .general
-                )
-            }
-        }
-
-        CommandGroup(after: .windowArrangement) {
-            Divider()
-
-            Button("操作日志") {
-                MainWindowNavigationCoordinator.shared.showMainWindow(selecting: .logs)
+                MainWindowNavigationCoordinator.shared.requestSettingsPane(.about)
+                openSettings()
             }
         }
 
