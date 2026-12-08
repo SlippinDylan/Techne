@@ -85,9 +85,7 @@ struct ProjectDetailView: View {
                             )
                             .frame(width: proxy.size.width, height: diffHeight)
                         } else {
-                            ContentUnavailableView {
-                                Label("项目路径不存在", systemImage: "exclamationmark.triangle.fill")
-                            } description: {
+                            EmptyStateHeroView("项目路径不存在", icon: .warning) {
                                 Text("该目录可能已被移动、重命名或删除，无法启动服务或读取变更。")
                             } actions: {
                                 HStack(spacing: 10) {

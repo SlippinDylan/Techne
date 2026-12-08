@@ -38,9 +38,9 @@ struct ProjectDiffView: View {
                     workspace(snapshot)
                 }
             } else if let error = state.error {
-                ContentUnavailableView {
-                    Label("diff.load_failed", systemImage: "exclamationmark.triangle")
-                } description: { Text(error).textSelection(.enabled) } actions: {
+                EmptyStateHeroView("diff.load_failed", icon: .warning) {
+                    Text(error).textSelection(.enabled)
+                } actions: {
                     Button("diff.retry", action: refresh)
                         .buttonStyle(.glass)
                         .buttonBorderShape(.capsule)
@@ -48,13 +48,15 @@ struct ProjectDiffView: View {
             } else if state.loading {
                 ProgressView()
             } else {
-                ContentUnavailableView {
-                    Label(AppLocalized(state.snapshot == nil ? "diff.not_repo" : "diff.clean"), systemImage: state.snapshot == nil ? "folder" : "checkmark")
-                } actions: {
-                    Button("刷新状态", action: refresh)
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(.capsule)
-                }
+                EmptyStateHeroView(
+                    title: AppLocalized(state.snapshot == nil ? "diff.not_repo" : "diff.clean"),
+                    icon: state.snapshot == nil ? .folder : .cleanWorkspace,
+                    actions: {
+                        Button("刷新状态", action: refresh)
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.capsule)
+                    }
+                )
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -107,16 +109,17 @@ struct ProjectDiffView: View {
                                 discardWorkspace: { pendingDiscard = .workspace }, retry: refresh)
                     .frame(minWidth: 315, maxWidth: .infinity, maxHeight: .infinity)
                     .task(id: key) { await loadFile(change, snapshot: snapshot, key: key) }
+            } else if !query.isEmpty && visible.isEmpty {
+                EmptyStateHeroView("project.no_matches", icon: .search, actions: {
+                    Button("清除搜索") { query = "" }
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
+                })
             } else {
-                ContentUnavailableView {
-                    Label(AppLocalized(visible.isEmpty ? "project.no_matches" : "diff.select_file"), systemImage: "doc.text")
-                } actions: {
-                    if !query.isEmpty && visible.isEmpty {
-                        Button("清除搜索") { query = "" }
-                            .buttonStyle(.glass)
-                            .buttonBorderShape(.capsule)
-                    }
-                }
+                EmptyStateHeroView(
+                    title: AppLocalized(visible.isEmpty ? "project.no_matches" : "diff.select_file"),
+                    icon: visible.isEmpty ? .search : .document
+                )
             }
         }
     }

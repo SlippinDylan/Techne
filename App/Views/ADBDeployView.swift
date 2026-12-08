@@ -75,31 +75,9 @@ struct ADBDeployView: View {
     }
 
     private func adbErrorHero(error: String) -> some View {
-        VStack(spacing: 14) {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Color.orange.opacity(0.14))
-                .frame(width: 68, height: 68)
-                .overlay {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 30, weight: .semibold))
-                        .foregroundStyle(.orange)
-                }
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-            VStack(spacing: 6) {
-                Text("ADB 工具异常")
-                    .font(.title3.weight(.semibold))
-
-                Text(error)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 420)
-                    .textSelection(.enabled)
-            }
-        }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        EmptyStateHeroView("ADB 工具异常", icon: .warning, description: {
+            Text(error).textSelection(.enabled)
+        })
     }
 
     private var emptyDeviceHero: some View {

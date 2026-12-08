@@ -68,13 +68,11 @@ struct ContentView: View {
                     Divider()
                 }
                 if searching && visible.isEmpty {
-                    ContentUnavailableView {
-                        Label("project.no_matches", systemImage: "magnifyingglass")
-                    } actions: {
+                    EmptyStateHeroView("project.no_matches", icon: .search, actions: {
                         Button("清除搜索") { query = "" }
                             .buttonStyle(.glass)
                             .buttonBorderShape(.capsule)
-                    }
+                    })
                 } else if case let .project(id, _) = selection, let project = visible.first(where: { $0.id == id }) {
                     ProjectDetailView(project: project, server: relatedServers[id],
                                       matchingServers: matchingServersByProject[id] ?? [],
@@ -137,14 +135,16 @@ struct ContentView: View {
             if pendingMenuGroup != nil || projectService.isLoading {
                 ProgressView()
             } else if projectService.loadOrMigrationError == nil {
-                ContentUnavailableView {
-                    Label(AppLocalized(item == .devEnvironment ? "暂无开发项目" : "暂无小程序项目"), systemImage: "folder")
-                } actions: {
-                    Button("添加项目") { sheet = .add(item == .devEnvironment ? .devServer : .miniApp) }
-                        .buttonStyle(.glassProminent)
-                        .buttonBorderShape(.capsule)
-                        .tint(.accentColor)
-                }
+                EmptyStateHeroView(
+                    title: AppLocalized(item == .devEnvironment ? "暂无开发项目" : "暂无小程序项目"),
+                    icon: .folder,
+                    actions: {
+                        Button("添加项目") { sheet = .add(item == .devEnvironment ? .devServer : .miniApp) }
+                            .buttonStyle(.glassProminent)
+                            .buttonBorderShape(.capsule)
+                            .tint(.accentColor)
+                    }
+                )
             }
         case .adbDeploy: ADBDeployView(viewModel: adb)
         }

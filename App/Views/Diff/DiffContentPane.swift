@@ -49,9 +49,9 @@ struct DiffContentPane: View {
                 .font(.callout).padding(8)
             }
             if let error, content == nil {
-                ContentUnavailableView {
-                    Label("diff.load_failed", systemImage: "exclamationmark.triangle")
-                } description: { Text(error).textSelection(.enabled) } actions: {
+                EmptyStateHeroView("diff.load_failed", icon: .warning) {
+                    Text(error).textSelection(.enabled)
+                } actions: {
                     Button("diff.retry", action: retry)
                         .buttonStyle(.glass)
                         .buttonBorderShape(.capsule)
@@ -59,11 +59,9 @@ struct DiffContentPane: View {
             } else {
                 switch content {
                 case .text(let hunks): DiffCodeViewport(hunks: hunks, mode: mode)
-                case .binary: notice("diff.binary", icon: "doc")
+                case .binary: notice("diff.binary", icon: .binaryFile)
                 case .oversized(let bytes, let lines):
-                    ContentUnavailableView {
-                        Label("diff.oversized", systemImage: "doc.text")
-                    } description: {
+                    EmptyStateHeroView("diff.oversized", icon: .document) {
                         VStack {
                             Text("diff.limits")
                             if let bytes { Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)) }
@@ -74,17 +72,19 @@ struct DiffContentPane: View {
                             .buttonStyle(.glass)
                             .buttonBorderShape(.capsule)
                     }
-                case .unsupportedFile: notice("diff.embedded_repository", icon: "folder")
+                case .unsupportedFile: notice("diff.embedded_repository", icon: .folder)
                 case let .submodule(pointer, dirty):
-                    ContentUnavailableView {
-                        Label("diff.submodule", systemImage: "shippingbox")
-                    } description: {
+                    EmptyStateHeroView("diff.submodule", icon: .submodule) {
                         VStack {
                             if pointer { Text("diff.submodule_pointer") }
                             if dirty { Text("diff.submodule_dirty") }
                         }
-                    } actions: { Button("在访达中打开", action: reveal) }
-                case .empty: notice("diff.no_text", icon: "doc")
+                    } actions: {
+                        Button("在访达中打开", action: reveal)
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.capsule)
+                    }
+                case .empty: notice("diff.no_text", icon: .document)
                 case nil: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -155,14 +155,11 @@ struct DiffContentPane: View {
     private var url: URL { root.appendingPathComponent(change.path) }
     private func reveal() { DiffFileListPane.reveal(change.path, in: root) }
 
-    private func notice(_ key: String, icon: String) -> some View {
-        ContentUnavailableView {
-            Label(AppLocalized(key), systemImage: icon)
-        } actions: {
+    private func notice(_ key: String, icon: EmptyStateHeroStyle) -> some View {
+        EmptyStateHeroView(title: AppLocalized(key), icon: icon, actions: {
             Button("在访达中打开", action: reveal)
                 .buttonStyle(.glass)
                 .buttonBorderShape(.capsule)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        })
     }
 }
