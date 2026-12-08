@@ -42,6 +42,21 @@ struct ProjectDetailToolbar: ToolbarContent {
                         .font(.headline)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                    if pathExists, let origin = repository?.origin {
+                        HoverIconButton(
+                            titleKey: originCopyFeedback == nil ? "复制远程地址" : "已复制",
+                            systemImage: originCopyFeedback == nil ? "link" : "checkmark",
+                            font: .caption
+                        ) {
+                            if copyProjectText(origin) { originCopyFeedback = UUID() }
+                        }
+                        .help(originCopyFeedback == nil ? origin : AppLocalized("已复制"))
+                        .task(id: originCopyFeedback) {
+                            guard originCopyFeedback != nil else { return }
+                            do { try await Task.sleep(for: .seconds(1.2)) } catch { return }
+                            originCopyFeedback = nil
+                        }
+                    }
                 }
 
                 HStack(spacing: 6) {
@@ -65,24 +80,9 @@ struct ProjectDetailToolbar: ToolbarContent {
                         disabled: !pathExists,
                         action: openTerminal
                     )
-                    if pathExists, let origin = repository?.origin {
-                        HoverIconButton(
-                            titleKey: originCopyFeedback == nil ? "复制远程地址" : "已复制",
-                            systemImage: originCopyFeedback == nil ? "link" : "checkmark",
-                            font: .caption2
-                        ) {
-                            if copyProjectText(origin) { originCopyFeedback = UUID() }
-                        }
-                        .help(originCopyFeedback == nil ? origin : AppLocalized("已复制"))
-                        .task(id: originCopyFeedback) {
-                            guard originCopyFeedback != nil else { return }
-                            do { try await Task.sleep(for: .seconds(1.2)) } catch { return }
-                            originCopyFeedback = nil
-                        }
-                    }
                     HoverIconButton(
                         titleKey: "detail.commands",
-                        systemImage: "slider.horizontal.3",
+                        systemImage: "info.circle",
                         font: .caption2
                     ) {
                         showingCommands.toggle()

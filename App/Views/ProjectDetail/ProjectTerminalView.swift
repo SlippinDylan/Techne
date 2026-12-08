@@ -155,6 +155,10 @@ struct ProjectTerminalView: View {
                 .frame(height: 12)
                 .overlay(Color.white.opacity(0.14))
 
+            drawerButton(titleKey: "收起终端", systemImage: "chevron.down") {
+                withAnimation(.easeInOut(duration: 0.16)) { drawerMode = .collapsed }
+            }
+
             drawerButton(
                 titleKey: drawerMode == .maximized ? "还原终端" : "最大化终端",
                 systemImage: drawerMode == .maximized
@@ -164,10 +168,6 @@ struct ProjectTerminalView: View {
                 withAnimation(.easeInOut(duration: 0.16)) {
                     drawerMode = drawerMode == .maximized ? .expanded : .maximized
                 }
-            }
-
-            drawerButton(titleKey: "收起终端", systemImage: "chevron.down") {
-                withAnimation(.easeInOut(duration: 0.16)) { drawerMode = .collapsed }
             }
         }
         .padding(.horizontal, 14)
