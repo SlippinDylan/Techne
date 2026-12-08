@@ -152,6 +152,7 @@ final class ADBDeployViewModel {
     }
 
     func selectAPK() {
+        guard !isDeploying else { return }
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -296,11 +297,11 @@ final class ADBDeployViewModel {
     }
 
     private func findTool(_ name: String) async -> URL? {
-        if let url = Self.findTool(name, in: environment) {
+        if let url = Self.findTool(name, in: environment, includeSystemFallbacks: false) {
             return url
         }
         let shellEnv = await resolveShellEnvironmentIfNeeded()
-        return Self.findTool(name, in: effectiveEnvironment(merging: shellEnv))
+        return Self.findTool(name, in: effectiveEnvironment(merging: shellEnv), includeSystemFallbacks: true)
     }
 
     private func resolveShellEnvironmentIfNeeded() async -> [String: String] {
@@ -334,14 +335,15 @@ final class ADBDeployViewModel {
         return combined.isEmpty ? nil : combined.joined(separator: ":")
     }
 
-    private static func findTool(_ name: String, in env: [String: String]) -> URL? {
+    private static func findTool(_ name: String, in env: [String: String], includeSystemFallbacks: Bool) -> URL? {
         let fm = FileManager.default
-        let sdkRoots = [env["ANDROID_HOME"], env["ANDROID_SDK_ROOT"],
-                        fm.homeDirectoryForCurrentUser.appending(path: "Library/Android/sdk").path]
+        var sdkRoots = [env["ANDROID_HOME"], env["ANDROID_SDK_ROOT"]]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
+        if includeSystemFallbacks {
+            sdkRoots.append(fm.homeDirectoryForCurrentUser.appending(path: "Library/Android/sdk").path)
+        }
         var directories = (env["PATH"] ?? "").components(separatedBy: ":").filter { $0.hasPrefix("/") }
-        directories += ["/opt/homebrew/bin", "/usr/local/bin"]
         for root in sdkRoots {
             let sdk = URL(fileURLWithPath: root)
             if name == "adb" {
@@ -353,6 +355,9 @@ final class ADBDeployViewModel {
                     directories.append(builds.appending(path: version).path)
                 }
             }
+        }
+        if includeSystemFallbacks {
+            directories += ["/opt/homebrew/bin", "/usr/local/bin"]
         }
         return directories.lazy.map { URL(fileURLWithPath: $0).appending(path: name) }
             .first { fm.isExecutableFile(atPath: $0.path) }

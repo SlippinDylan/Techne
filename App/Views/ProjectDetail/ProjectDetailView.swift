@@ -69,7 +69,7 @@ struct ProjectDetailView: View {
                 let maxDrawerHeight = max(180, proxy.size.height * 0.68)
                 let clampedHeight = min(max(drawerHeight, 140), maxDrawerHeight)
                 VStack(spacing: 0) {
-                    if drawerMode != .maximized {
+                    Group {
                         if pathExists {
                             ProjectDiffView(
                                 project: project,
@@ -110,9 +110,14 @@ struct ProjectDetailView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: drawerMode == .maximized ? 0 : .infinity)
+                    .clipped()
+                    .opacity(drawerMode == .maximized ? 0 : 1)
+                    .allowsHitTesting(drawerMode != .maximized)
 
                     ProjectTerminalView(
                         runtime: runtime,
+                        pathExists: pathExists,
                         drawerMode: $drawerMode,
                         openTerminal: { openProjectTerminal(at: project.path, onError: onError) },
                         onDragHeight: { translationY in
@@ -220,6 +225,7 @@ struct ProjectDetailView: View {
         } catch {
             guard !Task.isCancelled else { return }
             repository = nil
+            onError(error.localizedDescription)
         }
     }
 

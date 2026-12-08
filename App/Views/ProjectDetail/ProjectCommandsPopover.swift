@@ -3,6 +3,7 @@ import SwiftUI
 struct ProjectCommandsPopover: View {
     let project: Project
     let workspaceRoot: String?
+    let profileDisplayName: String
 
     @State private var copiedID: String?
 
@@ -13,7 +14,7 @@ struct ProjectCommandsPopover: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 4)
-                Text(ProjectCommandDetails.profileName(for: project))
+                Text(profileDisplayName)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)

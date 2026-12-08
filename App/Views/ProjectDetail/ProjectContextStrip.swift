@@ -17,7 +17,7 @@ struct ProjectContextStrip: View {
     @State private var branches = BranchPickerViewModel(projectPath: "", currentBranch: "")
     @State private var showingCommands = false
     @State private var showingBranches = false
-    @State private var showingBrowserPopover = false
+    @State private var activePortPopover: Int?
     @State private var showingNewInstancePopover = false
     @State private var copyFeedback: UUID?
     @State private var originCopyFeedback: UUID?
@@ -58,21 +58,7 @@ struct ProjectContextStrip: View {
 
             Divider().frame(height: 14)
 
-            Button(runtime.address) {
-                if runtime.server != nil { showingBrowserPopover.toggle() }
-            }
-            .disabled(runtime.server == nil || !pathExists)
-            .foregroundStyle(runtime.server == nil || !pathExists ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
-            .popover(isPresented: $showingBrowserPopover, arrowEdge: .bottom) {
-                if let port = runtime.server?.port {
-                    ProjectBrowserPickerPopover(
-                        target: .project(port: port, projectPath: project.path),
-                        service: browserLaunchService,
-                        onDismiss: { showingBrowserPopover = false },
-                        onError: onError
-                    )
-                }
-            }
+            portAddressView
 
             Button {
                 if let pidText = runtime.pidCopyText, copyProjectText(pidText) { copyFeedback = UUID() }
@@ -118,7 +104,50 @@ struct ProjectContextStrip: View {
         .pointerStyle(.link)
         .help(AppLocalized("detail.commands"))
         .popover(isPresented: $showingCommands, arrowEdge: .bottom) {
-            ProjectCommandsPopover(project: project, workspaceRoot: workspaceRoot)
+            ProjectCommandsPopover(project: project, workspaceRoot: workspaceRoot, profileDisplayName: runtime.profile)
+        }
+    }
+
+    @ViewBuilder
+    private var portAddressView: some View {
+        let ports = runtime.allPorts
+        if ports.isEmpty || !pathExists {
+            Text(runtime.address)
+                .foregroundStyle(.secondary)
+        } else {
+            HStack(spacing: 0) {
+                Text(verbatim: "localhost:")
+                    .foregroundStyle(.tint)
+                ForEach(Array(ports.enumerated()), id: \.element) { index, port in
+                    if index > 0 {
+                        Text(verbatim: "/")
+                            .foregroundStyle(.secondary)
+                    }
+                    Button(String(port)) {
+                        activePortPopover = (activePortPopover == port ? nil : port)
+                    }
+                    .foregroundStyle(.tint)
+                    .pointerStyle(.link)
+                    .popover(
+                        isPresented: Binding(
+                            get: { activePortPopover == port },
+                            set: { isPresented in
+                                if !isPresented && activePortPopover == port {
+                                    activePortPopover = nil
+                                }
+                            }
+                        ),
+                        arrowEdge: .bottom
+                    ) {
+                        ProjectBrowserPickerPopover(
+                            target: .project(port: port, projectPath: project.path),
+                            service: browserLaunchService,
+                            onDismiss: { activePortPopover = nil },
+                            onError: onError
+                        )
+                    }
+                }
+            }
         }
     }
 

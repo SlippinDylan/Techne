@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ProjectTerminalView: View {
     let runtime: ProjectRuntimeSummary
+    let pathExists: Bool
     @Binding var drawerMode: TerminalDrawerMode
     let openTerminal: () -> Void
     let onDragHeight: (CGFloat) -> Void
@@ -121,7 +122,7 @@ struct ProjectTerminalView: View {
 
             Spacer(minLength: 0)
 
-            drawerButton(titleKey: "在终端打开", systemImage: "terminal", action: openTerminal)
+            drawerButton(titleKey: "在终端打开", systemImage: "terminal", disabled: !pathExists, action: openTerminal)
 
             drawerButton(
                 titleKey: copiedFeedback == nil ? "复制日志" : "已复制",
@@ -193,10 +194,20 @@ struct ProjectTerminalView: View {
     }
 
     private func latestOutputLine(in text: String) -> String? {
-        for raw in text.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline).reversed() {
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { return trimmed }
+        var end = text.endIndex
+        while end > text.startIndex {
+            let prev = text.index(before: end)
+            if !text[prev].isWhitespace && !text[prev].isNewline { break }
+            end = prev
         }
-        return nil
+        guard end > text.startIndex else { return nil }
+        var start = end
+        while start > text.startIndex {
+            let prev = text.index(before: start)
+            if text[prev].isNewline { break }
+            start = prev
+        }
+        let line = text[start..<end].trimmingCharacters(in: .whitespacesAndNewlines)
+        return line.isEmpty ? nil : line
     }
 }

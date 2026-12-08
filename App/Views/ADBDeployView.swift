@@ -28,7 +28,8 @@ struct ADBDeployView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    Task { await viewModel.updateDeviceInfo() }
+                    viewModel.stopPolling()
+                    viewModel.startPolling()
                 } label: {
                     Label("deploy.refresh_devices", systemImage: "arrow.clockwise")
                 }
@@ -169,14 +170,28 @@ struct ADBDeployView: View {
 
             if viewModel.devices.count > 1 {
                 Picker("deploy.device.choose", selection: $viewModel.selectedSerial) {
+                    Text("deploy.device.choose").tag(nil as String?)
                     ForEach(viewModel.devices, id: \.serial) { device in
-                        Text("\(device.brand) \(device.model) (\(device.serial))")
+                        Text(verbatim: "\(device.brand) \(device.model) (\(device.serial))")
                             .tag(Optional(device.serial))
                     }
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .frame(maxWidth: 320)
+                .disabled(viewModel.isDeploying)
+            }
+
+            if let deviceError = viewModel.deviceError {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                    Text(deviceError)
+                        .textSelection(.enabled)
+                }
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
             }
         }
     }
@@ -201,6 +216,7 @@ struct ADBDeployView: View {
                         .foregroundStyle(Color.accentColor)
                 }
             }
+            .disabled(viewModel.isDeploying)
 
             if let apkError = viewModel.apkSelectionError {
                 Text(apkError)
@@ -323,7 +339,6 @@ struct ADBDeployView: View {
                     text: viewModel.terminalOutput,
                     isPlaceholder: false,
                     padding: 14,
-                    autoScroll: true,
                     useDarkAppearance: true
                 )
                 .frame(height: 200)
