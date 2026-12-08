@@ -68,8 +68,10 @@ struct ProjectDetailView: View {
             GeometryReader { proxy in
                 let maxDrawerHeight = max(180, proxy.size.height * 0.68)
                 let clampedHeight = min(max(drawerHeight, 140), maxDrawerHeight)
-                VStack(spacing: 0) {
-                    Group {
+                let currentTerminalHeight = terminalHeight(total: proxy.size.height, clamped: clampedHeight)
+                let diffHeight = max(1, proxy.size.height - (drawerMode == .maximized ? clampedHeight : currentTerminalHeight))
+                ZStack(alignment: .bottom) {
+                    VStack(spacing: 0) {
                         if pathExists {
                             ProjectDiffView(
                                 project: project,
@@ -84,7 +86,7 @@ struct ProjectDetailView: View {
                                     }
                                 }
                             )
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .frame(width: proxy.size.width, height: diffHeight)
                         } else {
                             ContentUnavailableView {
                                 Label("项目路径不存在", systemImage: "exclamationmark.triangle.fill")
@@ -107,13 +109,15 @@ struct ProjectDetailView: View {
                                     .tint(.red)
                                 }
                             }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .frame(width: proxy.size.width, height: diffHeight)
                         }
+                        Spacer(minLength: 0)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: drawerMode == .maximized ? 0 : .infinity)
-                    .clipped()
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
                     .opacity(drawerMode == .maximized ? 0 : 1)
+                    .disabled(drawerMode == .maximized)
                     .allowsHitTesting(drawerMode != .maximized)
+                    .accessibilityHidden(drawerMode == .maximized)
 
                     ProjectTerminalView(
                         runtime: runtime,
@@ -128,8 +132,9 @@ struct ProjectDetailView: View {
                         },
                         onDragEnded: { dragStartHeight = nil }
                     )
-                    .frame(height: terminalHeight(total: proxy.size.height, clamped: clampedHeight))
+                    .frame(width: proxy.size.width, height: currentTerminalHeight)
                 }
+                .frame(width: proxy.size.width, height: proxy.size.height)
             }
         }
         .navigationTitle(project.name)
@@ -183,7 +188,7 @@ struct ProjectDetailView: View {
         }
     }
 
-    private func terminalHeight(total: CGFloat, clamped: CGFloat) -> CGFloat? {
+    private func terminalHeight(total: CGFloat, clamped: CGFloat) -> CGFloat {
         switch drawerMode {
         case .collapsed: return 31
         case .expanded: return clamped
