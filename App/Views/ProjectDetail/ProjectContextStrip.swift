@@ -83,6 +83,14 @@ struct ProjectContextStrip: View {
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             copyFeedback = nil
         }
+        .onChange(of: runtime.allPorts) { _, ports in
+            if let active = activePortPopover, !ports.contains(active) {
+                activePortPopover = nil
+            }
+        }
+        .onChange(of: pathExists) { _, exists in
+            if !exists { activePortPopover = nil }
+        }
     }
 
     private var profilePill: some View {
@@ -142,7 +150,11 @@ struct ProjectContextStrip: View {
                         ProjectBrowserPickerPopover(
                             target: .project(port: port, projectPath: project.path),
                             service: browserLaunchService,
-                            onDismiss: { activePortPopover = nil },
+                            onDismiss: {
+                                if activePortPopover == port {
+                                    activePortPopover = nil
+                                }
+                            },
                             onError: onError
                         )
                     }

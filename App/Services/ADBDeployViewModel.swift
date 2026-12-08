@@ -137,16 +137,20 @@ final class ADBDeployViewModel {
             }
             guard !Task.isCancelled else { return }
             devices = found
-            if found.count == 1 {
-                selectedSerial = found[0].serial
-            } else if !found.contains(where: { $0.serial == selectedSerial }) {
-                selectedSerial = nil
+            if !isDeploying {
+                if found.count == 1 {
+                    selectedSerial = found[0].serial
+                } else if !found.contains(where: { $0.serial == selectedSerial }) {
+                    selectedSerial = nil
+                }
             }
             deviceError = errors.isEmpty ? nil : errors.joined(separator: "\n")
         } catch {
             guard !Task.isCancelled else { return }
             devices = []
-            selectedSerial = nil
+            if !isDeploying {
+                selectedSerial = nil
+            }
             deviceError = error.localizedDescription
         }
     }
