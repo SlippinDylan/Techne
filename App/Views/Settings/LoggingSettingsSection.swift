@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 
 struct LoggingSettingsSection: View {
     @Environment(LogService.self) private var logService
-    @Namespace private var levelNamespace
 
     @State private var exportingLogs = false
     @State private var logExportDocument = TechneLogDocument()
@@ -12,77 +11,59 @@ struct LoggingSettingsSection: View {
     @State private var logAlert: LogAlertContext?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(AppLocalized("日志"), systemImage: "doc.text")
-                .font(.headline)
+        @Bindable var logs = logService
 
-            GroupBox {
-                VStack(spacing: 0) {
-                    HStack(spacing: 16) {
-                        Label("日志记录等级", systemImage: "line.3.horizontal.decrease.circle")
-                            .font(.headline)
-                        Spacer(minLength: 12)
-                        levelTabSelector
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-
-                    Divider()
-                        .padding(.horizontal, 16)
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("默认自动保存日志，单文件上限 10 MB，超出后自动清理最早记录。")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-
-                            Text(verbatim: "\(displayLogPath) · \(formattedSize)")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
-                                .textSelection(.enabled)
-
-                            if let persistenceError = logService.persistenceError {
-                                Text(persistenceError.localizedDescription)
-                                    .font(.caption)
-                                    .foregroundStyle(.red)
-                                    .textSelection(.enabled)
-                            }
-                        }
-
-                        HStack(spacing: 10) {
-                            Button("打开日志文件", systemImage: "doc.text") {
-                                openLogFile()
-                            }
-                            .buttonStyle(.glassProminent)
-                            .buttonBorderShape(.capsule)
-                            .tint(.accentColor)
-
-                            Button("打开日志目录", systemImage: "folder") {
-                                revealLogDirectory()
-                            }
-                            .buttonStyle(.glass)
-                            .buttonBorderShape(.capsule)
-
-                            Button("导出日志") {
-                                exportLogs()
-                            }
-                            .buttonStyle(.glass)
-                            .buttonBorderShape(.capsule)
-
-                            Spacer(minLength: 0)
-
-                            Button("清空日志", role: .destructive) {
-                                confirmingClearLogs = true
-                            }
-                            .buttonStyle(.glass)
-                            .buttonBorderShape(.capsule)
-                            .disabled(logService.logs.isEmpty && logService.logFileSizeBytes == 0)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+        Section {
+            Picker("日志记录等级", selection: $logs.minimumLevel) {
+                ForEach(LogMinimumLevel.allCases, id: \.self) { level in
+                    Text(level.displayName).tag(level)
                 }
             }
+            .pickerStyle(.segmented)
+
+            LabeledContent {
+                HStack(spacing: 8) {
+                    Button("打开日志文件") {
+                        openLogFile()
+                    }
+
+                    Button("打开日志目录") {
+                        revealLogDirectory()
+                    }
+                }
+            } label: {
+                Text("日志")
+                Text(formattedSize)
+            }
+
+            LabeledContent {
+                HStack(spacing: 8) {
+                    Button("导出日志") {
+                        exportLogs()
+                    }
+
+                    Button("清空日志", role: .destructive) {
+                        confirmingClearLogs = true
+                    }
+                    .disabled(logService.logs.isEmpty && logService.logFileSizeBytes == 0)
+                }
+            } label: {
+                Text(verbatim: displayLogPath)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+
+            if let persistenceError = logService.persistenceError {
+                Text(persistenceError.localizedDescription)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+        } header: {
+            Text("日志")
+        } footer: {
+            Text("默认自动保存日志，单文件上限 10 MB，超出后自动清理最早记录。")
         }
         .fileExporter(
             isPresented: $exportingLogs,
@@ -109,44 +90,6 @@ struct LoggingSettingsSection: View {
                 dismissButton: .default(Text("知道了"))
             )
         }
-    }
-
-    private var levelTabSelector: some View {
-        GlassEffectContainer(spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(LogMinimumLevel.allCases, id: \.self) { level in
-                    levelTabButton(for: level)
-                }
-            }
-            .padding(3)
-            .glassEffect(.regular.interactive(), in: Capsule())
-        }
-    }
-
-    private func levelTabButton(for level: LogMinimumLevel) -> some View {
-        let isSelected = logService.minimumLevel == level
-
-        return Button {
-            withAnimation(.smooth(duration: 0.2)) {
-                logService.minimumLevel = level
-            }
-        } label: {
-            Text(level.displayName)
-                .font(.caption.weight(isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
-                .padding(.horizontal, 12)
-                .frame(minWidth: 56, minHeight: 26)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .background {
-            if isSelected {
-                Color.clear
-                    .glassEffect(.regular.tint(.accentColor).interactive(), in: Capsule())
-                    .glassEffectID("log-level-selection", in: levelNamespace)
-            }
-        }
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var displayLogPath: String {

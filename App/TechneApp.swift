@@ -63,8 +63,8 @@ struct TechneApp: App {
             .environment(launchSettings)
             .environment(mainWindowNavigationCoordinator)
             .environment(LogService.shared)
-            .frame(width: 680, height: 580)
         }
+        .windowResizability(.contentSize)
     }
 }
 

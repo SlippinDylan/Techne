@@ -27,16 +27,25 @@ struct SettingsContentView: View {
     @State private var selectedApplicationLanguage = ApplicationLanguage.selected()
     @State private var showingLanguageRelaunchConfirmation = false
     @State private var selectedPane: SettingsPane = .general
-    @Namespace private var paneSelectorNamespace
 
     var body: some View {
-        selectedPaneContent
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    paneSelector
+        TabView(selection: $selectedPane) {
+            generalSettingsPane
+                .tabItem {
+                    Label("通用", systemImage: "gearshape")
                 }
-                .sharedBackgroundVisibility(.hidden)
-            }
+                .tag(SettingsPane.general)
+
+            AboutView(updateController: updateController)
+                .tabItem {
+                    Label("关于", systemImage: "info.circle")
+                }
+                .tag(SettingsPane.about)
+        }
+        .labelStyle(.titleAndIcon)
+        .presentedWindowToolbarStyle(.expanded)
+        .contentShape(Rectangle())
+        .frame(width: 500, height: 460)
         .fileExporter(
             isPresented: $exportingBackup,
             document: backupDocument,
@@ -94,144 +103,49 @@ struct SettingsContentView: View {
         }
     }
 
-    @ViewBuilder
-    private var selectedPaneContent: some View {
-        switch selectedPane {
-        case .general:
-            generalSettingsPane
-        case .about:
-            AboutView(updateController: updateController)
-        }
-    }
-
     private var generalSettingsPane: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 12) {
-                    settingsSectionHeader("通用", systemImage: "cpu")
+        @Bindable var settings = launchSettings
 
-                    GroupBox {
-                        HStack {
-                            Label("开机自动启动", systemImage: "power.circle")
-                                .font(.headline)
-                            Spacer()
-                            @Bindable var settings = launchSettings
-                            Toggle("", isOn: $settings.isLaunchAtLoginEnabled)
-                                .toggleStyle(.switch)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
+        return Form {
+            Section("通用") {
+                Toggle("开机自动启动", isOn: $settings.isLaunchAtLoginEnabled)
 
-                        Divider()
-                            .padding(.horizontal, 16)
-
-                        HStack {
-                            Label("应用语言", systemImage: "globe")
-                                .font(.headline)
-                            Spacer()
-                            Picker("应用语言", selection: $selectedApplicationLanguage) {
-                                ForEach(ApplicationLanguage.allCases, id: \.self) { language in
-                                    Text(language.displayName).tag(language)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
+                Picker("应用语言", selection: $selectedApplicationLanguage) {
+                    ForEach(ApplicationLanguage.allCases, id: \.self) { language in
+                        Text(language.displayName).tag(language)
                     }
                 }
+            }
 
-                VStack(alignment: .leading, spacing: 12) {
-                    settingsSectionHeader("数据与备份", systemImage: "externaldrive")
-
-                    GroupBox {
-                        HStack(alignment: .center, spacing: 16) {
-                            Text("导出当前项目与命令配置，或从备份文件恢复本地数据。")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-
-                            HStack(spacing: 10) {
-                                Button("导出备份") {
-                                    backupDocument = BackupService.makeDocument(
-                                        projects: projectService.projects,
-                                        commandConfigs: commandConfigService.configs
-                                    )
-                                    exportingBackup = true
-                                }
-                                .buttonStyle(.glass)
-                                .buttonBorderShape(.capsule)
-
-                                Button("导入备份") {
-                                    importingBackup = true
-                                }
-                                .buttonStyle(.glass)
-                                .buttonBorderShape(.capsule)
-
-                                Button("打开数据目录") {
-                                    BackupService.revealAppSupportDirectory()
-                                }
-                                .buttonStyle(.glass)
-                                .buttonBorderShape(.capsule)
-                            }
+            Section {
+                LabeledContent("数据与备份") {
+                    HStack(spacing: 8) {
+                        Button("导出备份") {
+                            backupDocument = BackupService.makeDocument(
+                                projects: projectService.projects,
+                                commandConfigs: commandConfigService.configs
+                            )
+                            exportingBackup = true
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
+
+                        Button("导入备份") {
+                            importingBackup = true
+                        }
+
+                        Button("打开数据目录") {
+                            BackupService.revealAppSupportDirectory()
+                        }
                     }
                 }
-
+            } header: {
+                Text("数据与备份")
+            } footer: {
                 Text("应用状态数据存放在 ~/Library/Application Support/studio.slippindylan.Techne/ 目录下。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
-
-                LoggingSettingsSection()
             }
-            .padding(AppConfig.UI.extraLargePadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
 
-    private var paneSelector: some View {
-        GlassEffectContainer(spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(SettingsPane.allCases, id: \.self) { pane in
-                    paneButton(for: pane)
-                }
-            }
-            .padding(3)
-            .glassEffect(.regular.interactive(), in: Capsule())
+            LoggingSettingsSection()
         }
-        .frame(maxWidth: 200)
-        .frame(maxWidth: .infinity, alignment: .center)
-    }
-
-    private func paneButton(for pane: SettingsPane) -> some View {
-        let isSelected = selectedPane == pane
-
-        return Button {
-            withAnimation(.smooth(duration: 0.25)) {
-                selectedPane = pane
-            }
-        } label: {
-            Text(pane.title)
-                .font(.callout.weight(isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
-                .padding(.horizontal, AppConfig.UI.smallPadding)
-                .frame(minWidth: 80, minHeight: 32)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .background {
-            if isSelected {
-                Color.clear
-                    .glassEffect(.regular.tint(.accentColor).interactive(), in: Capsule())
-                    .glassEffectID("settings-pane-selection", in: paneSelectorNamespace)
-            }
-        }
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .formStyle(.grouped)
     }
 
     private func applyPendingSettingsPane() {
@@ -239,11 +153,6 @@ struct SettingsContentView: View {
             return
         }
         selectedPane = pane
-    }
-
-    private func settingsSectionHeader(_ title: String, systemImage: String) -> some View {
-        Label(AppLocalized(title), systemImage: systemImage)
-            .font(.headline)
     }
 }
 
