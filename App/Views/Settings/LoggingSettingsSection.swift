@@ -26,6 +26,13 @@ struct LoggingSettingsSection: View {
                     Button("打开日志文件") {
                         openLogFile()
                     }
+                    .alert(item: $logAlert) { context in
+                        Alert(
+                            title: Text(context.title),
+                            message: Text(context.message),
+                            dismissButton: .default(Text("知道了"))
+                        )
+                    }
 
                     Button("打开日志目录") {
                         revealLogDirectory()
@@ -41,11 +48,29 @@ struct LoggingSettingsSection: View {
                     Button("导出日志") {
                         exportLogs()
                     }
+                    .fileExporter(
+                        isPresented: $exportingLogs,
+                        document: logExportDocument,
+                        contentType: .plainText,
+                        defaultFilename: "techne.log"
+                    ) { result in
+                        if case .failure(let error) = result {
+                            logAlert = .init(title: AppLocalized("日志导出失败"), message: error.localizedDescription)
+                        }
+                    }
 
                     Button("清空日志", role: .destructive) {
                         confirmingClearLogs = true
                     }
                     .disabled(logService.logs.isEmpty && logService.logFileSizeBytes == 0)
+                    .confirmationDialog("清空日志", isPresented: $confirmingClearLogs, titleVisibility: .visible) {
+                        Button("清空日志", role: .destructive) {
+                            clearLogs()
+                        }
+                        Button("取消", role: .cancel) {}
+                    } message: {
+                        Text("确定要清空当前保存的操作日志吗？")
+                    }
                 }
             } label: {
                 Text(verbatim: displayLogPath)
@@ -64,31 +89,6 @@ struct LoggingSettingsSection: View {
             Text("日志")
         } footer: {
             Text("默认自动保存日志，单文件上限 10 MB，超出后自动清理最早记录。")
-        }
-        .fileExporter(
-            isPresented: $exportingLogs,
-            document: logExportDocument,
-            contentType: .plainText,
-            defaultFilename: "techne.log"
-        ) { result in
-            if case .failure(let error) = result {
-                logAlert = .init(title: AppLocalized("日志导出失败"), message: error.localizedDescription)
-            }
-        }
-        .confirmationDialog("清空日志", isPresented: $confirmingClearLogs, titleVisibility: .visible) {
-            Button("清空日志", role: .destructive) {
-                clearLogs()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("确定要清空当前保存的操作日志吗？")
-        }
-        .alert(item: $logAlert) { context in
-            Alert(
-                title: Text(context.title),
-                message: Text(context.message),
-                dismissButton: .default(Text("知道了"))
-            )
         }
     }
 

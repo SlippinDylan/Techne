@@ -270,9 +270,14 @@ final class LogService {
     func flush() -> Result<Void, ProjectServiceError> {
         pendingSave?.cancel()
         pendingSave = nil
-        guard let logFileURL, !pendingLines.isEmpty else { return .success(()) }
+        guard let logFileURL else { return .success(()) }
         let lines = pendingLines
         pendingLines.removeAll()
+        if lines.isEmpty {
+            writer.sync {}
+            logFileSizeBytes = Self.existingFileSize(at: logFileURL)
+            return persistenceError.map { .failure($0) } ?? .success(())
+        }
         revision += 1
         return executeSync(.append(lines), at: logFileURL).map { _ in () }
     }

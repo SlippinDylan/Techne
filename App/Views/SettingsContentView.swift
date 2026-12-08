@@ -45,7 +45,7 @@ struct SettingsContentView: View {
         .labelStyle(.titleAndIcon)
         .presentedWindowToolbarStyle(.expanded)
         .contentShape(Rectangle())
-        .frame(width: 500, height: 460)
+        .frame(width: 500, height: 530)
         .fileExporter(
             isPresented: $exportingBackup,
             document: backupDocument,
