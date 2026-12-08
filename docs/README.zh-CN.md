@@ -123,7 +123,7 @@ Techne 会检测已安装的 Safari、Google Chrome、Chrome Beta、Chromium、M
 受管理 Chromium 实例的 profile 和跟踪文件存放在：
 
 ```bash
-~/.techne-browsers/
+~/Library/Application Support/studio.slippindylan.Techne/browsers/
 ```
 
 ## 从源码构建

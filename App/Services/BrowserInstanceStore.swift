@@ -3,28 +3,53 @@ import Foundation
 
 struct BrowserInstanceStore: Sendable {
     let rootDirectoryURL: URL
+    let legacyRootDirectoryURL: URL?
 
     private enum InstanceRecordLoadError: Error {
         case invalidConfig
     }
 
-    nonisolated init(
-        rootDirectoryURL: URL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".techne-browsers", isDirectory: true)
-    ) {
+    nonisolated static func defaultRootDirectoryURL(
+        fileManager: FileManager = .default,
+        bundleIdentifier: String? = Bundle.main.bundleIdentifier,
+        fallbackBundleIdentifier: String = "studio.slippindylan.Techne"
+    ) -> URL {
+        PersistenceRoot.applicationSupport(
+            fileManager: fileManager,
+            bundleIdentifier: bundleIdentifier,
+            fallbackBundleIdentifier: fallbackBundleIdentifier
+        )
+        .directoryURL
+        .appendingPathComponent("browsers", isDirectory: true)
+    }
+
+    nonisolated static func legacyRootDirectoryURL(fileManager: FileManager = .default) -> URL {
+        fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".techne-browsers", isDirectory: true)
+    }
+
+    nonisolated init() {
+        self.rootDirectoryURL = Self.defaultRootDirectoryURL()
+        self.legacyRootDirectoryURL = Self.legacyRootDirectoryURL()
+    }
+
+    nonisolated init(rootDirectoryURL: URL, legacyRootDirectoryURL: URL? = nil) {
         self.rootDirectoryURL = rootDirectoryURL
+        self.legacyRootDirectoryURL = legacyRootDirectoryURL
     }
 
     nonisolated var profilesDirectoryURL: URL {
-        rootDirectoryURL.appendingPathComponent("profiles", isDirectory: true)
+        rootDirectoryURL.appendingPathComponent("p", isDirectory: true)
     }
 
     nonisolated func makeUniqueProfileDirectory(named baseName: String) throws -> URL {
         try ensureBaseDirectories()
 
         let safeBaseName = sanitizeFileNameComponent(baseName)
+        let prefix = String(safeBaseName.prefix(12)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        let shortName = prefix.isEmpty ? "browser" : prefix
+        let suffix = String(UUID().uuidString.prefix(8)).lowercased()
         let profileDirectoryURL = profilesDirectoryURL
-            .appendingPathComponent("\(safeBaseName)-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("\(shortName)-\(suffix)", isDirectory: true)
         try FileManager.default.createDirectory(at: profileDirectoryURL, withIntermediateDirectories: true)
         return profileDirectoryURL
     }
@@ -121,8 +146,35 @@ struct BrowserInstanceStore: Sendable {
     }
 
     private nonisolated func ensureBaseDirectories() throws {
+        migrateLegacyDirectoryIfNeeded()
         try FileManager.default.createDirectory(at: rootDirectoryURL, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: profilesDirectoryURL, withIntermediateDirectories: true)
+    }
+
+    private nonisolated func migrateLegacyDirectoryIfNeeded() {
+        guard let legacyRoot = legacyRootDirectoryURL else { return }
+        let fileManager = FileManager.default
+        guard legacyRoot.standardizedFileURL != rootDirectoryURL.standardizedFileURL,
+              fileManager.fileExists(atPath: legacyRoot.path),
+              !fileManager.fileExists(atPath: rootDirectoryURL.path) else {
+            return
+        }
+        let legacyItems = (try? fileManager.contentsOfDirectory(at: legacyRoot, includingPropertiesForKeys: nil)) ?? []
+        let hasRunningInstance = legacyItems
+            .filter { $0.pathExtension == "pid" }
+            .contains { pidURL in
+                guard let raw = try? String(contentsOf: pidURL, encoding: .utf8),
+                      let pid = Int32(raw.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                    return false
+                }
+                return isProcessRunning(pid: pid)
+            }
+        guard !hasRunningInstance else { return }
+        try? fileManager.createDirectory(
+            at: rootDirectoryURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try? fileManager.moveItem(at: legacyRoot, to: rootDirectoryURL)
     }
 
     private nonisolated func pidFileURL(for instanceName: String) -> URL {

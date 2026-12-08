@@ -12,7 +12,7 @@ import Foundation
 struct PersistenceRoot: Sendable {
     let directoryURL: URL
 
-    static func applicationSupport(
+    nonisolated static func applicationSupport(
         fileManager: FileManager = .default,
         bundleIdentifier: String? = Bundle.main.bundleIdentifier,
         fallbackBundleIdentifier: String = "studio.slippindylan.Techne"
@@ -23,7 +23,7 @@ struct PersistenceRoot: Sendable {
         return PersistenceRoot(directoryURL: directoryURL)
     }
 
-    static func custom(_ directoryURL: URL) -> PersistenceRoot {
+    nonisolated static func custom(_ directoryURL: URL) -> PersistenceRoot {
         PersistenceRoot(directoryURL: directoryURL)
     }
 }

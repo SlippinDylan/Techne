@@ -98,8 +98,10 @@ Techne 在运行项目命令前验证独立进程组，安装和启动阶段共�
 Safari 使用系统打开 URL。Chromium 系浏览器由 `BrowserLaunchService` 启动独立实例，每个实例拥有单独的 profile 目录和可用的远程调试端口。跟踪信息和 profile 位于：
 
 ```text
-~/.techne-browsers/
+~/Library/Application Support/studio.slippindylan.Techne/browsers/
 ```
+
+首次启动且无运行中旧实例时，若存在旧版 `~/.techne-browsers/` 且新目录尚未创建，会自动整目录迁移至新路径。
 
 项目停止和重启不关闭这些实例。用户关闭实例时，Techne 核对存活进程的独立 profile 启动参数和记录中的浏览器标识，再请求对应的应用实例退出。发现 PID 已被其他进程占用时，仅移除失效跟踪记录并提示用户。
 

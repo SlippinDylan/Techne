@@ -146,7 +146,7 @@ Release workflow 只处理 `main` 分支上已经通过 CI 的 commit。它构�
 受管理 Chromium 实例：
 
 ```text
-~/.techne-browsers/
+~/Library/Application Support/studio.slippindylan.Techne/browsers/
 ```
 
 这两个目录包含用户数据，不属于普通构建缓存。测试和开发清理不得删除它们。

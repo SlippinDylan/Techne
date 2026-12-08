@@ -123,7 +123,7 @@ Techne обнаруживает установленные Safari, Google Chrome
 Profile и файлы отслеживания управляемых экземпляров Chromium хранятся в:
 
 ```bash
-~/.techne-browsers/
+~/Library/Application Support/studio.slippindylan.Techne/browsers/
 ```
 
 ## Сборка из исходников

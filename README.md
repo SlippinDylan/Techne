@@ -123,7 +123,7 @@ Project records, command configurations, and logs are stored under:
 Managed Chromium instances keep their profile directories and tracking files under:
 
 ```bash
-~/.techne-browsers/
+~/Library/Application Support/studio.slippindylan.Techne/browsers/
 ```
 
 ## Build from source

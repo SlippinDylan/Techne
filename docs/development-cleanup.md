@@ -40,7 +40,7 @@ Techne 使用 `SMAppService.mainApp` 管理登录项。普通文件清理不得�
 | App bundle identifier | `studio.slippindylan.Techne` |
 | Test bundle identifier | `studio.slippindylan.TechneTests` |
 | DMG 临时前缀 | `techne-dmg.` |
-| 用户数据 | `~/Library/Application Support/studio.slippindylan.Techne/`、`~/.techne-browsers/` 及用户选择的项目目录 |
+| 用户数据 | `~/Library/Application Support/studio.slippindylan.Techne/`（含 `browsers/`）、旧版未迁移的 `~/.techne-browsers/` 及用户选择的项目目录 |
 | 项目专属可再生缓存 | `~/Library/Caches/studio.slippindylan.Techne/` 及 macOS 为同一完整 bundle identifier 建立的纯缓存 |
 
 这些标识来自工程配置、源码和受版本控制的脚本。名称相似但标识或工程路径不匹配的内容不属于 Techne。
@@ -107,7 +107,7 @@ Techne 的强归属证据包括：
 可以审计完整 bundle identifier 对应、且不承载用户数据的纯缓存。不得把以下内容当作缓存：
 
 - `~/Library/Application Support/studio.slippindylan.Techne/` 下的项目记录、设置、日志和其他应用状态；
-- `~/.techne-browsers/` 下受管理 Chromium 实例的 profile 和浏览器数据；
+- `~/Library/Application Support/studio.slippindylan.Techne/browsers/`（及旧版未迁移的 `~/.techne-browsers/`）下受管理 Chromium 实例的 profile 和浏览器数据；
 - 用户明确添加的项目目录及其中的源码、依赖、构建输出和开发进程数据；
 - UserDefaults 和 Saved Application State，除非项目文档能够证明它们只用于隔离的开发验证且用户明确要求恢复验证环境；
 - 任何用户选择、导入、导出或备份的文件。
@@ -151,7 +151,7 @@ Agent 对话记录不是开发产物。清理不得扫描、删除或修改：
 - `Techne.xcodeproj/`、`Config/`、`Package.resolved`、plist、entitlements 和发布自动化；
 - 证书、私钥、真实钥匙串、provisioning profile、Sparkle 私钥、Token、公证凭据和签名配置；
 - `xcuserdata`、断点、个人 scheme 和编辑器状态；
-- Application Support、`.techne-browsers`、UserDefaults、用户选择的项目目录及任何真实用户数据；
+- Application Support（含 `browsers/`）、旧版未迁移的 `.techne-browsers`、UserDefaults、用户选择的项目目录及任何真实用户数据；
 - Agent 对话、session、配置、Skill、认证状态、Memory 和项目决策记录；
 - 已安装 App、登录项、系统权限和其他机器长期状态，除非用户明确要求恢复开发验证环境且存在精确卸载流程；
 - Xcode ModuleCache、SDK 缓存、SwiftPM 下载/仓库缓存及其他跨项目共享缓存；

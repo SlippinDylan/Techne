@@ -123,7 +123,7 @@ Android SDK Platform-Tools を導入して `adb` を `PATH` から使えるよ�
 管理対象 Chromium インスタンスのプロファイルと追跡ファイルは次に保存されます。
 
 ```bash
-~/.techne-browsers/
+~/Library/Application Support/studio.slippindylan.Techne/browsers/
 ```
 
 ## ソースからビルド

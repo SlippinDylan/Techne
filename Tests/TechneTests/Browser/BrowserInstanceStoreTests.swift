@@ -249,6 +249,47 @@ struct BrowserInstanceStoreTests {
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("broken-config.pid").path) == false)
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("broken-config.config").path) == false)
     }
+
+    @Test
+    func defaultRootDirectoryUsesApplicationSupportBrowsersFolder() {
+        let resolved = BrowserInstanceStore.defaultRootDirectoryURL(bundleIdentifier: "studio.slippindylan.Techne")
+        let expected = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("studio.slippindylan.Techne", isDirectory: true)
+            .appendingPathComponent("browsers", isDirectory: true)
+        #expect(resolved.standardizedFileURL == expected.standardizedFileURL)
+    }
+
+    @Test
+    func migratesIdleLegacyDirectoryToApplicationSupportAndSkipsWhenLiveProcessExists() throws {
+        let session = PreviewPersistenceSession()
+        let base = session.persistenceRoot.directoryURL
+
+        let idleLegacy = base.appendingPathComponent("idle-legacy", isDirectory: true)
+        let idleMarker = idleLegacy.appendingPathComponent("profiles/saved-profile", isDirectory: true)
+        try FileManager.default.createDirectory(at: idleMarker, withIntermediateDirectories: true)
+        try "marker".write(
+            to: idleMarker.appendingPathComponent("Preferences"),
+            atomically: true,
+            encoding: .utf8
+        )
+        let idleTarget = base.appendingPathComponent("app-support/browsers", isDirectory: true)
+        let idleStore = BrowserInstanceStore(rootDirectoryURL: idleTarget, legacyRootDirectoryURL: idleLegacy)
+        _ = try idleStore.loadTrackedInstances()
+        #expect(FileManager.default.fileExists(atPath: idleLegacy.path) == false)
+        #expect(FileManager.default.fileExists(atPath: idleTarget.appendingPathComponent("profiles/saved-profile/Preferences").path))
+
+        let activeLegacy = base.appendingPathComponent("active-legacy", isDirectory: true)
+        try FileManager.default.createDirectory(at: activeLegacy, withIntermediateDirectories: true)
+        try "\(getpid())".write(
+            to: activeLegacy.appendingPathComponent("live-instance.pid"),
+            atomically: true,
+            encoding: .utf8
+        )
+        let activeTarget = base.appendingPathComponent("app-support-active/browsers", isDirectory: true)
+        let activeStore = BrowserInstanceStore(rootDirectoryURL: activeTarget, legacyRootDirectoryURL: activeLegacy)
+        _ = try activeStore.loadTrackedInstances(cleanupStale: false)
+        #expect(FileManager.default.fileExists(atPath: activeLegacy.appendingPathComponent("live-instance.pid").path))
+    }
 }
 
 private struct FixtureBrowserProcess: BrowserTerminationTarget {

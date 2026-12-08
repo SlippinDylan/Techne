@@ -6,8 +6,8 @@ struct ProjectServiceProjectManagementTests {
     @Test
     @MainActor
     func addProjectStoresCanonicalPathAndRejectsSymlinkAlias() throws {
-        let fixtureRoot = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".techne-test-fixtures", isDirectory: true)
+        let fixtureRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("studio.slippindylan.Techne.test-fixtures", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let realProjectURL = fixtureRoot.appendingPathComponent("real-project", isDirectory: true)
         let symlinkProjectURL = fixtureRoot.appendingPathComponent("project-link", isDirectory: false)
@@ -57,8 +57,8 @@ struct ProjectServiceProjectManagementTests {
     @Test
     @MainActor
     func addProjectRejectsDirectoryWithoutRunnableManifest() throws {
-        let fixtureRoot = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".techne-test-fixtures", isDirectory: true)
+        let fixtureRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("studio.slippindylan.Techne.test-fixtures", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let projectURL = fixtureRoot.appendingPathComponent("documentation-only", isDirectory: true)
         let persistenceRoot = fixtureRoot.appendingPathComponent("persistence", isDirectory: true)
@@ -80,8 +80,8 @@ struct ProjectServiceProjectManagementTests {
     @Test
     @MainActor
     func explicitCommandConfigAllowsNonstandardProject() throws {
-        let fixtureRoot = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".techne-test-fixtures", isDirectory: true)
+        let fixtureRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("studio.slippindylan.Techne.test-fixtures", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let projectURL = fixtureRoot.appendingPathComponent("nonstandard-project", isDirectory: true)
         let persistenceRoot = fixtureRoot.appendingPathComponent("persistence", isDirectory: true)
@@ -108,8 +108,8 @@ struct ProjectServiceProjectManagementTests {
     @Test
     @MainActor
     func missingCommandConfigIsRejected() throws {
-        let fixtureRoot = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".techne-test-fixtures", isDirectory: true)
+        let fixtureRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("studio.slippindylan.Techne.test-fixtures", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let projectURL = fixtureRoot.appendingPathComponent("project", isDirectory: true)
         let persistenceRoot = fixtureRoot.appendingPathComponent("persistence", isDirectory: true)

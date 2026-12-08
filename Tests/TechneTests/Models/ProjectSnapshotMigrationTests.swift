@@ -740,8 +740,8 @@ struct ProjectSnapshotMigrationTests {
     }
 
     private func makeNonTemporaryFixtureDirectory(named name: String) -> URL {
-        let root = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".techne-test-fixtures", isDirectory: true)
+        let root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("studio.slippindylan.Techne.test-fixtures", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         return root.appendingPathComponent(name, isDirectory: true)
     }

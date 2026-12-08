@@ -41,7 +41,9 @@ struct ContentViewPreviewTests {
     @Test
     func previewBrowserRefreshCreatesItsStoreInsideThePreviewSession() async throws {
         let environment = ContentViewPreviewEnvironment.make()
-        let profiles = environment.persistenceRoot.directoryURL.appending(path: "browsers/profiles")
+        let profiles = BrowserInstanceStore(
+            rootDirectoryURL: environment.persistenceRoot.directoryURL.appending(path: "browsers")
+        ).profilesDirectoryURL
         environment.browserDetection.refresh()
         let deadline = ContinuousClock.now + .seconds(5)
         while environment.browserDetection.isLoading && ContinuousClock.now < deadline {
