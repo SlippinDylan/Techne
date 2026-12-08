@@ -6,9 +6,13 @@ enum DevServerProjectMatcher {
     }
 
     nonisolated static func belongs(serverPath: String, toProjectPath projectPath: String) -> Bool {
-        let normalizedServerPath = normalize(serverPath)
-        let normalizedProjectPath = normalize(projectPath)
+        belongs(normalizedServerPath: normalize(serverPath), toNormalizedProjectPath: normalize(projectPath))
+    }
 
+    private nonisolated static func belongs(
+        normalizedServerPath: String,
+        toNormalizedProjectPath normalizedProjectPath: String
+    ) -> Bool {
         if normalizedServerPath == normalizedProjectPath {
             return true
         }
@@ -31,31 +35,52 @@ enum DevServerProjectMatcher {
         forServerPath serverPath: String,
         managedProjectPaths: [String]
     ) -> String? {
-        managedProjectPaths
-            .map(normalize)
-            .filter { belongs(serverPath: serverPath, toProjectPath: $0) }
+        bestMatchingProjectPath(
+            forServerPath: serverPath,
+            normalizedManagedProjectPaths: managedProjectPaths.map(normalize)
+        )
+    }
+
+    nonisolated static func bestMatchingProjectPath(
+        forServerPath serverPath: String,
+        normalizedManagedProjectPaths: [String]
+    ) -> String? {
+        let normalizedServerPath = normalize(serverPath)
+        return normalizedManagedProjectPaths
+            .filter { belongs(normalizedServerPath: normalizedServerPath, toNormalizedProjectPath: $0) }
             .max(by: { $0.count < $1.count })
     }
 
     static func relatedServers(_ servers: [DevServer], projects: [Project]) -> [UUID: DevServer] {
+        matchingServersByProject(servers, projects: projects).compactMapValues(\.first)
+    }
+
+    static func matchingServersByProject(_ servers: [DevServer], projects: [Project]) -> [UUID: [DevServer]] {
         guard !servers.isEmpty else { return [:] }
         let shellProjects = projects.filter { $0.type == .devServer && $0.runtimeKind == .shell }
-        let paths = projects.map(\.path)
-        let byPath = Dictionary(grouping: servers) { bestMatchingProjectPath(for: $0, managedProjectPaths: paths) }
-        var result: [UUID: DevServer] = [:]
+        let normalizedPaths = projects.map { normalize($0.path) }
+        let byPath = Dictionary(grouping: servers) {
+            bestMatchingProjectPath(forServerPath: $0.projectPath, normalizedManagedProjectPaths: normalizedPaths)
+        }
+        var result: [UUID: [DevServer]] = [:]
         for project in shellProjects {
             guard let matches = byPath[normalize(project.path)] else { continue }
-            result[project.id] = matches.first { $0.pid == project.runningProcessPID } ?? matches.first
+            result[project.id] = matches.sorted {
+                let lhsPrimary = $0.pid == project.runningProcessPID
+                let rhsPrimary = $1.pid == project.runningProcessPID
+                if lhsPrimary != rhsPrimary { return lhsPrimary }
+                return $0.port < $1.port
+            }
         }
         return result
     }
 
     static func matchingServers(_ servers: [DevServer], for project: Project, allProjects: [Project]) -> [DevServer] {
         guard !servers.isEmpty, project.type == .devServer, project.runtimeKind == .shell else { return [] }
-        let paths = allProjects.map(\.path)
+        let normalizedPaths = allProjects.map { normalize($0.path) }
         let projectPath = normalize(project.path)
         return servers
-            .filter { bestMatchingProjectPath(for: $0, managedProjectPaths: paths) == projectPath }
+            .filter { bestMatchingProjectPath(forServerPath: $0.projectPath, normalizedManagedProjectPaths: normalizedPaths) == projectPath }
             .sorted {
                 let lhsPrimary = $0.pid == project.runningProcessPID
                 let rhsPrimary = $1.pid == project.runningProcessPID

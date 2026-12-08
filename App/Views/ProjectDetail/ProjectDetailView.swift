@@ -3,6 +3,7 @@ import SwiftUI
 struct ProjectDetailView: View {
     let project: Project
     let server: DevServer?
+    let matchingServers: [DevServer]
     let weChatInstalled: Bool
     let refreshRevision: Int
     let browserLaunchService: BrowserLaunchService
@@ -10,7 +11,6 @@ struct ProjectDetailView: View {
 
     @Environment(ProjectService.self) private var service
     @Environment(ChromeDetectionService.self) private var chrome
-    @Environment(DevServerDetectionService.self) private var detection
     @AppStorage("workspace.terminal.drawerMode") private var drawerMode = TerminalDrawerMode.collapsed
     @AppStorage("workspace.terminal.drawerHeight") private var drawerHeight: Double = 240
     @State private var confirmRemoval = false
@@ -25,10 +25,6 @@ struct ProjectDetailView: View {
         let path: String
         let revision: Int
         let recheck: Int
-    }
-
-    private var matchingServers: [DevServer] {
-        DevServerProjectMatcher.matchingServers(detection.servers, for: project, allProjects: service.projects)
     }
 
     private var runtime: ProjectRuntimeSummary {
@@ -46,6 +42,7 @@ struct ProjectDetailView: View {
     }
 
     var body: some View {
+        let runtime = self.runtime
         VStack(spacing: 0) {
             ProjectContextStrip(
                 runtime: runtime,

@@ -19,6 +19,7 @@ struct ContentView: View {
     @State private var sheet: ProjectSheet?
     @State private var errorMessage: String?
     @State private var relatedServers: [UUID: DevServer] = [:]
+    @State private var matchingServersByProject: [UUID: [DevServer]] = [:]
     @State private var weChatInstalled = false
     @State private var refreshRevision = 0
 
@@ -75,7 +76,9 @@ struct ContentView: View {
                             .buttonBorderShape(.capsule)
                     }
                 } else if case let .project(id, _) = selection, let project = visible.first(where: { $0.id == id }) {
-                    ProjectDetailView(project: project, server: relatedServers[id], weChatInstalled: weChatInstalled,
+                    ProjectDetailView(project: project, server: relatedServers[id],
+                                      matchingServers: matchingServersByProject[id] ?? [],
+                                      weChatInstalled: weChatInstalled,
                                       refreshRevision: refreshRevision, browserLaunchService: browserLaunchService,
                                       onError: { errorMessage = $0 })
                         .id(project.id)
@@ -209,7 +212,9 @@ struct ContentView: View {
     }
 
     private func reconcileServers() {
-        relatedServers = DevServerProjectMatcher.relatedServers(detection.servers, projects: projectService.projects)
+        let grouped = DevServerProjectMatcher.matchingServersByProject(detection.servers, projects: projectService.projects)
+        matchingServersByProject = grouped
+        relatedServers = grouped.compactMapValues(\.first)
     }
 
     private func refresh() {

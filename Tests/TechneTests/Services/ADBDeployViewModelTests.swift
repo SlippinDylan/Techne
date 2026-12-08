@@ -148,4 +148,66 @@ struct ADBDeployViewModelTests {
         )
         #expect(await pathOnlyModel.resolvedToolURL(named: "adb") == customADB)
     }
+
+    @Test
+    func reconcilesSelectedSerialImmediatelyAfterDeployFinishesWhenTargetDisconnectsMidDeploy() async throws {
+        let session = PreviewPersistenceSession()
+        let root = session.persistenceRoot.directoryURL
+        let apk = root.appending(path: "app.apk")
+        try Data().write(to: apk)
+        func tool(_ name: String, script: String) throws {
+            let file = root.appending(path: name)
+            try ("#!/bin/sh\n" + script).write(to: file, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        }
+        try tool("aapt2", script: "echo com.example.app")
+        try tool("adb", script: #"""
+        if [ "$1" = devices ]; then
+          printf 'List of devices attached\n'
+          [ -f "$STATE/first_disconnected" ] || printf 'first\tdevice\n'
+          printf 'second\tdevice\n'
+          exit 0
+        fi
+        [ "$1" = -s ] || exit 2
+        shift 2
+        case "$1 $2" in
+          "shell getprop") echo '[ro.product.model]: [Test]' ;;
+          "shell dumpsys") ;;
+          "install -r")
+            /usr/bin/touch "$STATE/installing"
+            i=0
+            while [ ! -f "$STATE/finish_install" ] && [ "$i" -lt 200 ]; do
+              /bin/sleep 0.02
+              i=$((i + 1))
+            done
+            exit 1 ;;
+          *) exit 5 ;;
+        esac
+        """#)
+        let model = ADBDeployViewModel(environment: ["PATH": root.path, "STATE": root.path], log: LogService(initialLogs: []))
+        await model.updateDeviceInfo()
+        #expect(model.devices.count == 2 && model.selectedSerial == nil)
+
+        model.selectedSerial = "first"
+        model.selectAPKFile(at: apk)
+
+        let deployTask = Task { await model.deploy() }
+        let installingMarker = root.appending(path: "installing")
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while !FileManager.default.fileExists(atPath: installingMarker.path), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(FileManager.default.fileExists(atPath: installingMarker.path))
+        #expect(model.isDeploying)
+
+        try Data().write(to: root.appending(path: "first_disconnected"))
+        await model.updateDeviceInfo()
+        #expect(model.devices.map(\.serial) == ["second"])
+        #expect(model.selectedSerial == "first")
+
+        try Data().write(to: root.appending(path: "finish_install"))
+        await deployTask.value
+        #expect(!model.isDeploying)
+        #expect(model.selectedSerial == "second")
+    }
 }

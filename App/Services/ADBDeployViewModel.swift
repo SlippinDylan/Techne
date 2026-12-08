@@ -138,20 +138,24 @@ final class ADBDeployViewModel {
             guard !Task.isCancelled else { return }
             devices = found
             if !isDeploying {
-                if found.count == 1 {
-                    selectedSerial = found[0].serial
-                } else if !found.contains(where: { $0.serial == selectedSerial }) {
-                    selectedSerial = nil
-                }
+                reconcileSelectedSerial()
             }
             deviceError = errors.isEmpty ? nil : errors.joined(separator: "\n")
         } catch {
             guard !Task.isCancelled else { return }
             devices = []
             if !isDeploying {
-                selectedSerial = nil
+                reconcileSelectedSerial()
             }
             deviceError = error.localizedDescription
+        }
+    }
+
+    private func reconcileSelectedSerial() {
+        if devices.count == 1 {
+            selectedSerial = devices[0].serial
+        } else if !devices.contains(where: { $0.serial == selectedSerial }) {
+            selectedSerial = nil
         }
     }
 
@@ -248,6 +252,7 @@ final class ADBDeployViewModel {
             terminalOutput += AppLocalizedFormat("terminal.adb.fatal_error", error.localizedDescription)
             log.error(AppLocalizedFormat("log.adb.deployment_failed", error.localizedDescription))
         }
+        reconcileSelectedSerial()
     }
 
     func clearTerminal() { terminalOutput = "" }
