@@ -84,6 +84,10 @@ struct WorkspaceSidebar: View {
                 Button("新建浏览器实例", systemImage: "globe") { showingBrowsers = true }
                 Button("刷新状态", systemImage: "arrow.clockwise", action: refresh)
                     .disabled(loading)
+                Divider()
+                SettingsLink {
+                    Label("设置…", systemImage: "gearshape")
+                }
             } label: {
                 Label("项目操作", systemImage: "line.3.horizontal.decrease")
             }
@@ -108,6 +112,11 @@ struct WorkspaceSidebar: View {
             .accessibilityLabel(Text("刷新状态"))
             .disabled(loading)
             .help("刷新状态 (Cmd+R)")
+            SettingsLink {
+                Label("设置", systemImage: "gearshape")
+            }
+            .labelStyle(.iconOnly)
+            .help("设置…")
         }
     }
 
