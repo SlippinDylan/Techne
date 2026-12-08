@@ -23,4 +23,28 @@ struct ProjectRuntimeSummaryTests {
         #expect(!stopped.running)
         #expect(stopped.pid == nil)
     }
+
+    @Test
+    func portAndPIDVisibilityMatchesProjectTypeAndRuntimeKind() {
+        let devServer = ProjectRuntimeSummary(
+            project: Project(name: "Site", path: "/site", type: .devServer),
+            server: nil
+        )
+        #expect(devServer.showsPortAddress)
+        #expect(devServer.showsPID)
+
+        let compiledMiniApp = ProjectRuntimeSummary(
+            project: Project(name: "Taro", path: "/taro", type: .miniApp, runtimeKind: .shell),
+            server: nil
+        )
+        #expect(!compiledMiniApp.showsPortAddress)
+        #expect(compiledMiniApp.showsPID)
+
+        let nativeMiniApp = ProjectRuntimeSummary(
+            project: Project(name: "WeChat", path: "/wx", type: .miniApp, runtimeKind: .weChatNative),
+            server: nil
+        )
+        #expect(!nativeMiniApp.showsPortAddress)
+        #expect(!nativeMiniApp.showsPID)
+    }
 }

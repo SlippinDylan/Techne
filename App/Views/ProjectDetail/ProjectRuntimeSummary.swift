@@ -8,6 +8,8 @@ struct ProjectRuntimeSummary {
 
     var running: Bool { project.isRunning || server != nil || !matchingServers.isEmpty }
     var pid: Int32? { project.runningProcessPID ?? server?.pid ?? matchingServers.first?.pid }
+    var showsPortAddress: Bool { project.type == .devServer }
+    var showsPID: Bool { project.runtimeKind != .weChatNative }
 
     private var activeServers: [DevServer] {
         var result = matchingServers

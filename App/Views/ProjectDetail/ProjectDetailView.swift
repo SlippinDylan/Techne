@@ -43,13 +43,84 @@ struct ProjectDetailView: View {
 
     var body: some View {
         let runtime = self.runtime
-        VStack(spacing: 0) {
-            ProjectContextStrip(
+        GeometryReader { proxy in
+            let maxDrawerHeight = max(180, proxy.size.height * 0.68)
+            let clampedHeight = min(max(drawerHeight, 140), maxDrawerHeight)
+            let currentTerminalHeight = terminalHeight(total: proxy.size.height, clamped: clampedHeight)
+            let diffHeight = max(1, proxy.size.height - (drawerMode == .maximized ? clampedHeight : currentTerminalHeight))
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    if pathExists {
+                        ProjectDiffView(
+                            project: project,
+                            refreshRevision: refreshRevision + manualRecheck,
+                            busy: busy,
+                            canDiscardWorkspace: canDiscard,
+                            discardWorkspace: {
+                                perform {
+                                    let result = await service.discardChanges(at: project.path)
+                                    service.refreshProjectStatusAsync(at: project.path)
+                                    return result
+                                }
+                            }
+                        )
+                        .frame(width: proxy.size.width, height: diffHeight)
+                    } else {
+                        EmptyStateHeroView("项目路径不存在", icon: .warning) {
+                            Text("该目录可能已被移动、重命名或删除，无法启动服务或读取变更。")
+                        } actions: {
+                            HStack(spacing: 10) {
+                                Button("重新检查") {
+                                    manualRecheck += 1
+                                    service.refreshProjectStatusAsync(at: project.path)
+                                }
+                                .buttonStyle(.glass)
+                                .buttonBorderShape(.capsule)
+
+                                Button("移除项目", role: .destructive) {
+                                    confirmRemoval = true
+                                }
+                                .buttonStyle(.glassProminent)
+                                .buttonBorderShape(.capsule)
+                                .tint(.red)
+                            }
+                        }
+                        .frame(width: proxy.size.width, height: diffHeight)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+                .opacity(drawerMode == .maximized ? 0 : 1)
+                .disabled(drawerMode == .maximized)
+                .allowsHitTesting(drawerMode != .maximized)
+                .accessibilityHidden(drawerMode == .maximized)
+
+                ProjectTerminalView(
+                    runtime: runtime,
+                    pathExists: pathExists,
+                    drawerMode: $drawerMode,
+                    openTerminal: { openProjectTerminal(at: project.path, onError: onError) },
+                    onDragHeight: { translationY in
+                        let origin = dragStartHeight ?? clampedHeight
+                        if dragStartHeight == nil { dragStartHeight = origin }
+                        // Dragging upward produces negative translationY and increases drawer height.
+                        drawerHeight = min(max(origin - translationY, 140), maxDrawerHeight)
+                    },
+                    onDragEnded: { dragStartHeight = nil }
+                )
+                .frame(width: proxy.size.width, height: currentTerminalHeight)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .navigationTitle(project.name)
+        .toolbar(removing: .title)
+        .toolbar {
+            ProjectDetailToolbar(
                 runtime: runtime,
                 workspaceRoot: workspaceRoot,
                 repository: repository,
-                pathExists: pathExists,
                 busy: busy,
+                pathExists: pathExists,
                 instances: relatedInstances,
                 weChatInstalled: weChatInstalled,
                 browserLaunchService: browserLaunchService,
@@ -58,92 +129,6 @@ struct ProjectDetailView: View {
                     perform { await service.switchBranch(at: project.path, to: branch, autoStart: project.type == .devServer) }
                 },
                 closeInstance: closeInstance,
-                onError: onError
-            )
-            Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
-
-            GeometryReader { proxy in
-                let maxDrawerHeight = max(180, proxy.size.height * 0.68)
-                let clampedHeight = min(max(drawerHeight, 140), maxDrawerHeight)
-                let currentTerminalHeight = terminalHeight(total: proxy.size.height, clamped: clampedHeight)
-                let diffHeight = max(1, proxy.size.height - (drawerMode == .maximized ? clampedHeight : currentTerminalHeight))
-                ZStack(alignment: .bottom) {
-                    VStack(spacing: 0) {
-                        if pathExists {
-                            ProjectDiffView(
-                                project: project,
-                                refreshRevision: refreshRevision + manualRecheck,
-                                busy: busy,
-                                canDiscardWorkspace: canDiscard,
-                                discardWorkspace: {
-                                    perform {
-                                        let result = await service.discardChanges(at: project.path)
-                                        service.refreshProjectStatusAsync(at: project.path)
-                                        return result
-                                    }
-                                }
-                            )
-                            .frame(width: proxy.size.width, height: diffHeight)
-                        } else {
-                            EmptyStateHeroView("项目路径不存在", icon: .warning) {
-                                Text("该目录可能已被移动、重命名或删除，无法启动服务或读取变更。")
-                            } actions: {
-                                HStack(spacing: 10) {
-                                    Button("重新检查") {
-                                        manualRecheck += 1
-                                        service.refreshProjectStatusAsync(at: project.path)
-                                    }
-                                    .buttonStyle(.glass)
-                                    .buttonBorderShape(.capsule)
-
-                                    Button("移除项目", role: .destructive) {
-                                        confirmRemoval = true
-                                    }
-                                    .buttonStyle(.glassProminent)
-                                    .buttonBorderShape(.capsule)
-                                    .tint(.red)
-                                }
-                            }
-                            .frame(width: proxy.size.width, height: diffHeight)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
-                    .opacity(drawerMode == .maximized ? 0 : 1)
-                    .disabled(drawerMode == .maximized)
-                    .allowsHitTesting(drawerMode != .maximized)
-                    .accessibilityHidden(drawerMode == .maximized)
-
-                    ProjectTerminalView(
-                        runtime: runtime,
-                        pathExists: pathExists,
-                        drawerMode: $drawerMode,
-                        openTerminal: { openProjectTerminal(at: project.path, onError: onError) },
-                        onDragHeight: { translationY in
-                            let origin = dragStartHeight ?? clampedHeight
-                            if dragStartHeight == nil { dragStartHeight = origin }
-                            // Dragging upward produces negative translationY and increases drawer height.
-                            drawerHeight = min(max(origin - translationY, 140), maxDrawerHeight)
-                        },
-                        onDragEnded: { dragStartHeight = nil }
-                    )
-                    .frame(width: proxy.size.width, height: currentTerminalHeight)
-                }
-                .frame(width: proxy.size.width, height: proxy.size.height)
-            }
-        }
-        .navigationTitle(project.name)
-        .toolbar(removing: .title)
-        .toolbar {
-            ProjectDetailToolbar(
-                project: project,
-                running: runtime.running,
-                statusText: runtime.status,
-                busy: busy,
-                pathExists: pathExists,
-                canOpenBrowser: server != nil,
-                serverPort: server?.port,
-                browserLaunchService: browserLaunchService,
                 start: {
                     if drawerMode == .collapsed {
                         withAnimation(.easeInOut(duration: 0.16)) { drawerMode = .expanded }
