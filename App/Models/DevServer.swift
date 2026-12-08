@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct DevServer: Identifiable, Hashable {
+nonisolated struct DevServer: Identifiable, Hashable, Sendable {
     struct ID: Hashable, Sendable {
         let pid: Int32
         let port: Int
@@ -22,7 +22,7 @@ struct DevServer: Identifiable, Hashable {
     let serverType: ServerType  // 服务器类型
     let commandLine: String  // 完整命令行
 
-    enum ServerType: String {
+    enum ServerType: String, Hashable, Sendable {
         case vite = "Vite"
         case nextjs = "Next.js"
         case webpack = "Webpack"
