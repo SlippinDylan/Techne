@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-09
+
+### 调整
+
+- 将应用、Xcode 工程、Bundle ID（`studio.slippindylan.Relay`）、分发产物、Homebrew Cask 及全仓引用统一更名为 Relay。
+- 更新英文界面截图与多语言 README 文档。
+
 ## [0.9.0] - 2026-12-09
 
 ### 新增
