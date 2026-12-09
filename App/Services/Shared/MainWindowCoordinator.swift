@@ -19,7 +19,6 @@ struct MainWindowCoordinator {
         },
         openWindow: @escaping () -> Void,
         focusWindow: @escaping (NSWindow) -> Void = { window in
-            window.collectionBehavior = [.moveToActiveSpace, .managed, .fullScreenAuxiliary]
             if window.isMiniaturized {
                 window.deminiaturize(nil)
             }

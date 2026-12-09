@@ -16,6 +16,7 @@ final class ApplicationQuitCoordinator {
     private let presentFailures: FailurePresenter
     private(set) var isQuitting = false
     private(set) var isPreparedForTermination = false
+    private(set) var isExternalRelaunchPending = false
 
     init(
         terminateApplication: @escaping () -> Void = { NSApp.terminate(nil) },
@@ -54,6 +55,10 @@ final class ApplicationQuitCoordinator {
         runningProjectCountHandler = handler
     }
 
+    func markExternalRelaunchPending() {
+        isExternalRelaunchPending = true
+    }
+
     func requestQuit() {
         Task {
             if await prepareForTermination() { terminateApplication() }
@@ -61,6 +66,7 @@ final class ApplicationQuitCoordinator {
     }
 
     func handleApplicationShouldTerminate(
+        requiresConfirmation: Bool = true,
         reply: @escaping @MainActor (Bool) -> Void
     ) -> NSApplication.TerminateReply {
         if isPreparedForTermination {
@@ -70,9 +76,14 @@ final class ApplicationQuitCoordinator {
             return .terminateCancel
         }
 
-        let runningCount = runningProjectCountHandler?() ?? 0
-        guard confirmQuit(runningCount) else {
-            return .terminateCancel
+        let externalRelaunch = isExternalRelaunchPending
+        isExternalRelaunchPending = false
+
+        if requiresConfirmation && !externalRelaunch {
+            let runningCount = runningProjectCountHandler?() ?? 0
+            guard confirmQuit(runningCount) else {
+                return .terminateCancel
+            }
         }
 
         Task {
@@ -103,7 +114,7 @@ final class ApplicationQuitCoordinator {
         alert.messageText = AppLocalized("确定要退出 Relay 吗？")
         alert.informativeText = runningProjectCount > 0
             ? AppLocalizedFormat("当前有 %lld 个正在运行的开发服务，退出后将停止这些受管理服务。", Int64(max(0, runningProjectCount)))
-            : AppLocalized("退出后将关闭 Relay。")
+            : AppLocalized("退出后将停止仍在运行的受管理开发服务并关闭 Relay。")
         let cancelButton = alert.addButton(withTitle: AppLocalized("取消"))
         cancelButton.keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: AppLocalized("退出"))

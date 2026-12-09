@@ -11,6 +11,7 @@ final class MainWindowNavigationCoordinator {
     private(set) var pendingSidebarItem: SidebarItem?
     private(set) var pendingSettingsPane: SettingsPane?
     private(set) var selectionRevision = 0
+    private(set) var shouldSuppressInitialWindowPresentation = false
 
     init(
         makeWindowCoordinator: @escaping (@escaping () -> Void) -> MainWindowCoordinator = { openWindow in
@@ -33,6 +34,7 @@ final class MainWindowNavigationCoordinator {
         selecting sidebarItem: SidebarItem? = nil,
         settingsPane: SettingsPane? = nil
     ) {
+        shouldSuppressInitialWindowPresentation = false
         if let settingsPane {
             pendingSettingsPane = settingsPane
         }
@@ -43,6 +45,15 @@ final class MainWindowNavigationCoordinator {
 
         let openMainWindowAction = openMainWindowAction ?? { }
         makeWindowCoordinator(openMainWindowAction).showMainWindow()
+    }
+
+    func suppressInitialWindowPresentation() {
+        shouldSuppressInitialWindowPresentation = true
+    }
+
+    func consumeInitialWindowSuppression() -> Bool {
+        defer { shouldSuppressInitialWindowPresentation = false }
+        return shouldSuppressInitialWindowPresentation
     }
 
     func closeMainWindow() {

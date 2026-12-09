@@ -112,6 +112,10 @@ struct ContentView: View {
         .onChange(of: matchKeys, initial: true) { reconcileServers() }
         .onChange(of: detection.servers) { reconcileServers() }
         .onAppear {
+            if navigation.consumeInitialWindowSuppression() {
+                navigation.closeMainWindow()
+                return
+            }
             weChatInstalled = projectService.weChatDevToolsService.isInstalled
             applyNavigation()
             if pendingMenuGroup == nil { detection.refresh() }

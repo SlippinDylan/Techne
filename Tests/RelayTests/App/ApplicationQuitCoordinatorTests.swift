@@ -124,6 +124,62 @@ struct ApplicationQuitCoordinatorTests {
         #expect(replies == [false, true])
     }
 
+    @Test
+    func systemShutdownSkipsConfirmationButStillShutsDownProjects() async {
+        var confirmationCount = 0
+        var shutdownCount = 0
+        var replyResult: Bool?
+        let coordinator = ApplicationQuitCoordinator(
+            confirmQuit: { _ in
+                confirmationCount += 1
+                return false
+            },
+            presentFailures: { _ in }
+        )
+        coordinator.registerShutdownHandler {
+            shutdownCount += 1
+            return []
+        }
+
+        let reply = coordinator.handleApplicationShouldTerminate(requiresConfirmation: false) {
+            replyResult = $0
+        }
+        #expect(reply == .terminateLater)
+        await waitUntil { replyResult != nil }
+
+        #expect(confirmationCount == 0)
+        #expect(shutdownCount == 1)
+        #expect(replyResult == true)
+    }
+
+    @Test
+    func externalRelaunchSkipsConfirmationOnceAndShutsDownProjects() async {
+        var confirmationCount = 0
+        var shutdownCount = 0
+        var replies: [Bool] = []
+        let coordinator = ApplicationQuitCoordinator(
+            confirmQuit: { _ in
+                confirmationCount += 1
+                return false
+            },
+            presentFailures: { _ in }
+        )
+        coordinator.registerShutdownHandler {
+            shutdownCount += 1
+            return []
+        }
+
+        coordinator.markExternalRelaunchPending()
+        let firstReply = coordinator.handleApplicationShouldTerminate { replies.append($0) }
+        #expect(firstReply == .terminateLater)
+        await waitUntil { replies.count == 1 }
+
+        #expect(confirmationCount == 0)
+        #expect(shutdownCount == 1)
+        #expect(replies == [true])
+        #expect(coordinator.isExternalRelaunchPending == false)
+    }
+
     private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async {
         for _ in 0..<100 {
             if condition() {

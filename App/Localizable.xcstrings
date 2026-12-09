@@ -11375,24 +11375,24 @@
         }
       }
     },
-    "退出后将关闭 Relay。": {
+    "退出后将停止仍在运行的受管理开发服务并关闭 Relay。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Relay will close all windows and stop managing active sessions."
+            "value": "Any running managed development services will be stopped when Relay quits."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "退出后将关闭 Relay。"
+            "value": "退出后将停止仍在运行的受管理开发服务并关闭 Relay。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "結束後將會關閉 Relay。"
+            "value": "結束後將會停止仍在執行的受管理開發服務並關閉 Relay。"
           }
         }
       }

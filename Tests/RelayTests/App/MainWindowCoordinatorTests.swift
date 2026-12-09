@@ -171,4 +171,46 @@ struct MainWindowCoordinatorTests {
         #expect(navigation.consumePendingSettingsPane() == .about)
         #expect(navigation.consumePendingSettingsPane() == nil)
     }
+
+    @Test
+    @MainActor
+    func defaultFocusWindowPreservesFullScreenPrimaryCollectionBehavior() {
+        let window = NSWindow()
+        window.identifier = NSUserInterfaceItemIdentifier("main")
+        window.collectionBehavior = [.fullScreenPrimary]
+
+        let coordinator = MainWindowCoordinator(
+            findWindow: { _ in window },
+            activateApp: {},
+            openWindow: {}
+        )
+
+        coordinator.showMainWindow()
+
+        #expect(window.collectionBehavior.contains(.fullScreenPrimary))
+        #expect(window.collectionBehavior.contains(.fullScreenAuxiliary) == false)
+    }
+
+    @Test
+    @MainActor
+    func loginItemInitialWindowSuppressionIsConsumedOnceAndClearedOnShowMainWindow() {
+        let navigation = MainWindowNavigationCoordinator(
+            makeWindowCoordinator: { openWindow in
+                MainWindowCoordinator(
+                    findWindow: { _ in nil },
+                    activateApp: {},
+                    openWindow: openWindow,
+                    focusWindow: { _ in }
+                )
+            }
+        )
+
+        navigation.suppressInitialWindowPresentation()
+        #expect(navigation.consumeInitialWindowSuppression() == true)
+        #expect(navigation.consumeInitialWindowSuppression() == false)
+
+        navigation.suppressInitialWindowPresentation()
+        navigation.showMainWindow()
+        #expect(navigation.consumeInitialWindowSuppression() == false)
+    }
 }
