@@ -213,4 +213,50 @@ struct MainWindowCoordinatorTests {
         navigation.showMainWindow()
         #expect(navigation.consumeInitialWindowSuppression() == false)
     }
+
+    @Test
+    @MainActor
+    func handleLoginItemLaunchClearsSuppressionWhenWindowAlreadyExists() {
+        let window = NSWindow()
+        window.identifier = NSUserInterfaceItemIdentifier("main")
+        var closeCount = 0
+        let navigation = MainWindowNavigationCoordinator(
+            makeWindowCoordinator: { openWindow in
+                MainWindowCoordinator(
+                    findWindow: { _ in window },
+                    activateApp: {},
+                    openWindow: openWindow,
+                    focusWindow: { _ in },
+                    closeWindow: { _ in closeCount += 1 }
+                )
+            }
+        )
+
+        navigation.handleLoginItemLaunch()
+
+        #expect(closeCount == 1)
+        #expect(navigation.shouldSuppressInitialWindowPresentation == false)
+        #expect(navigation.consumeInitialWindowSuppression() == false)
+    }
+
+    @Test
+    @MainActor
+    func handleLoginItemLaunchSuppressesUntilConsumedWhenWindowNotYetCreated() {
+        let navigation = MainWindowNavigationCoordinator(
+            makeWindowCoordinator: { openWindow in
+                MainWindowCoordinator(
+                    findWindow: { _ in nil },
+                    activateApp: {},
+                    openWindow: openWindow,
+                    focusWindow: { _ in }
+                )
+            }
+        )
+
+        navigation.handleLoginItemLaunch()
+
+        #expect(navigation.shouldSuppressInitialWindowPresentation == true)
+        #expect(navigation.consumeInitialWindowSuppression() == true)
+        #expect(navigation.consumeInitialWindowSuppression() == false)
+    }
 }

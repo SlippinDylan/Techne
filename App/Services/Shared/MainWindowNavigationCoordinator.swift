@@ -56,8 +56,17 @@ final class MainWindowNavigationCoordinator {
         return shouldSuppressInitialWindowPresentation
     }
 
-    func closeMainWindow() {
+    @discardableResult
+    func closeMainWindow() -> Bool {
         makeWindowCoordinator(openMainWindowAction ?? { }).closeMainWindow()
+    }
+
+    func handleLoginItemLaunch() {
+        if closeMainWindow() {
+            shouldSuppressInitialWindowPresentation = false
+        } else {
+            shouldSuppressInitialWindowPresentation = true
+        }
     }
 
     func consumePendingSidebarItem() -> SidebarItem? {

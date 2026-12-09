@@ -179,4 +179,122 @@ struct ApplicationRelaunchControllerTests {
         #expect(shutdownCount == 1)
         #expect(replyResult == true)
     }
+
+    @Test
+    func parsesSystemShutdownReasonFromAppleEventParameterAndAttribute() {
+        let quitEventWithParameter = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass),
+            eventID: AEEventID(kAEQuitApplication),
+            targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID)
+        )
+        quitEventWithParameter.setParam(
+            NSAppleEventDescriptor(enumCode: OSType(kAERestart)),
+            forKeyword: AEKeyword(kAEQuitReason)
+        )
+
+        let quitEventWithAttribute = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass),
+            eventID: AEEventID(kAEQuitApplication),
+            targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID)
+        )
+        quitEventWithAttribute.setAttribute(
+            NSAppleEventDescriptor(enumCode: OSType(kAEShutDown)),
+            forKeyword: AEKeyword(kAEQuitReason)
+        )
+
+        let ordinaryQuitEvent = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass),
+            eventID: AEEventID(kAEQuitApplication),
+            targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID),
+            transactionID: AETransactionID(kAnyTransactionID)
+        )
+
+        #expect(AppDelegate.isSystemShutdownAppleEvent(quitEventWithParameter))
+        #expect(AppDelegate.isSystemShutdownAppleEvent(quitEventWithAttribute))
+        #expect(AppDelegate.isSystemShutdownAppleEvent(ordinaryQuitEvent) == false)
+        #expect(AppDelegate.isSystemShutdownAppleEvent(nil) == false)
+    }
+
+    @Test
+    func cancelledPowerOffRestoresQuitConfirmationOnSubsequentManualQuit() async {
+        let notificationCenter = NotificationCenter()
+        let failure = ProjectShutdownFailure(projectName: "api", message: "busy")
+        var confirmationCount = 0
+        var replies: [Bool] = []
+        let quit = ApplicationQuitCoordinator(
+            confirmQuit: { _ in
+                confirmationCount += 1
+                return false
+            },
+            presentFailures: { _ in }
+        )
+        quit.registerShutdownHandler { [failure] in [failure] }
+        let controller = ApplicationRelaunchController(
+            prepareForTermination: quit.prepareForTermination,
+            terminateApplication: {}
+        )
+        let delegate = AppDelegate(
+            relaunchController: controller,
+            quitCoordinator: quit,
+            workspaceNotificationCenter: notificationCenter,
+            isSystemShutdownTermination: { false },
+            flushLogs: {},
+            reopenApplication: {},
+            replyToTermination: { replies.append($0) }
+        )
+
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        notificationCenter.post(name: NSWorkspace.willPowerOffNotification, object: nil)
+        #expect(delegate.applicationShouldTerminate(NSApplication.shared) == .terminateLater)
+        for _ in 0..<100 where replies.isEmpty {
+            await Task.yield()
+        }
+        #expect(replies == [false])
+        #expect(confirmationCount == 0)
+
+        let subsequentReply = delegate.applicationShouldTerminate(NSApplication.shared)
+        #expect(subsequentReply == .terminateCancel)
+        #expect(confirmationCount == 1)
+    }
+
+    @Test
+    func expiredPowerOffNotificationDoesNotSkipSubsequentQuitConfirmation() {
+        let notificationCenter = NotificationCenter()
+        var currentTime = Date(timeIntervalSince1970: 1_000)
+        var confirmationCount = 0
+        let quit = ApplicationQuitCoordinator(
+            confirmQuit: { _ in
+                confirmationCount += 1
+                return false
+            },
+            presentFailures: { _ in }
+        )
+        let controller = ApplicationRelaunchController(
+            prepareForTermination: quit.prepareForTermination,
+            terminateApplication: {}
+        )
+        let delegate = AppDelegate(
+            relaunchController: controller,
+            quitCoordinator: quit,
+            workspaceNotificationCenter: notificationCenter,
+            isSystemShutdownTermination: { false },
+            now: { currentTime },
+            flushLogs: {},
+            reopenApplication: {},
+            replyToTermination: { _ in }
+        )
+
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        notificationCenter.post(name: NSWorkspace.willPowerOffNotification, object: nil)
+        currentTime = currentTime.addingTimeInterval(15)
+
+        let reply = delegate.applicationShouldTerminate(NSApplication.shared)
+        #expect(reply == .terminateCancel)
+        #expect(confirmationCount == 1)
+    }
 }

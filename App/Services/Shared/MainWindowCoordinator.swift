@@ -56,10 +56,12 @@ struct MainWindowCoordinator {
         }
     }
 
-    func closeMainWindow() {
+    @discardableResult
+    func closeMainWindow() -> Bool {
         guard let window = findWindow(identifier) else {
-            return
+            return false
         }
         closeWindow(window)
+        return true
     }
 }

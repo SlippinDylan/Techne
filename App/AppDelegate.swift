@@ -8,14 +8,17 @@ import AppKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private static let powerOffGraceInterval: TimeInterval = 10
+
     private let relaunchController: ApplicationRelaunchController
     private let quitCoordinator: ApplicationQuitCoordinator
     private let workspaceNotificationCenter: NotificationCenter
     private let isSystemShutdownTermination: @MainActor () -> Bool
+    private let now: () -> Date
     private let flushLogs: () -> Void
     private let reopenApplication: () -> Void
     private let replyToTermination: @MainActor (Bool) -> Void
-    private var isSystemPoweringOff = false
+    private var powerOffNotificationDate: Date?
     private var powerOffObserver: NSObjectProtocol?
 
     override init() {
@@ -26,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         isSystemShutdownTermination = {
             Self.isSystemShutdownAppleEvent(NSAppleEventManager.shared().currentAppleEvent)
         }
+        now = Date.init
         reopenApplication = Self.reopenCurrentApplication
         replyToTermination = { NSApp.reply(toApplicationShouldTerminate: $0) }
         super.init()
@@ -38,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         isSystemShutdownTermination: @escaping @MainActor () -> Bool = {
             AppDelegate.isSystemShutdownAppleEvent(NSAppleEventManager.shared().currentAppleEvent)
         },
+        now: @escaping () -> Date = Date.init,
         flushLogs: @escaping () -> Void = { LogService.shared.flush() },
         reopenApplication: @escaping () -> Void,
         replyToTermination: @escaping @MainActor (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
@@ -47,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.quitCoordinator = quitCoordinator
         self.workspaceNotificationCenter = workspaceNotificationCenter
         self.isSystemShutdownTermination = isSystemShutdownTermination
+        self.now = now
         self.reopenApplication = reopenApplication
         self.replyToTermination = replyToTermination
         super.init()
@@ -59,14 +65,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.isSystemPoweringOff = true
+                guard let self else { return }
+                self.powerOffNotificationDate = self.now()
             }
         }
 
         // 检测启动方式，开机自启动时不显示窗口
         if wasLaunchedAsLoginItem() {
-            MainWindowNavigationCoordinator.shared.suppressInitialWindowPresentation()
-            MainWindowNavigationCoordinator.shared.closeMainWindow()
+            MainWindowNavigationCoordinator.shared.handleLoginItemLaunch()
         }
     }
 
@@ -83,7 +89,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if relaunchController.isRelaunchPending {
             return .terminateNow
         }
-        let requiresConfirmation = !isSystemPoweringOff && !isSystemShutdownTermination()
+
+        let receivedAt = powerOffNotificationDate
+        powerOffNotificationDate = nil
+        let isRecentPowerOff = receivedAt.map { now().timeIntervalSince($0) <= Self.powerOffGraceInterval } ?? false
+        let requiresConfirmation = !isRecentPowerOff && !isSystemShutdownTermination()
+
         return quitCoordinator.handleApplicationShouldTerminate(
             requiresConfirmation: requiresConfirmation,
             reply: replyToTermination
@@ -104,9 +115,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     static func isSystemShutdownAppleEvent(_ event: NSAppleEventDescriptor?) -> Bool {
-        guard let reason = event?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue else {
+        guard let event,
+              event.eventClass == AEEventClass(kCoreEventClass),
+              event.eventID == AEEventID(kAEQuitApplication) else {
             return false
         }
+
+        let keyword = AEKeyword(kAEQuitReason)
+        let reasonDescriptor = event.paramDescriptor(forKeyword: keyword)
+            ?? event.attributeDescriptor(forKeyword: keyword)
+        guard let reason = reasonDescriptor?.enumCodeValue else {
+            return false
+        }
+
         switch reason {
         case kAELogOut, kAEReallyLogOut, kAEShowRestartDialog, kAERestart, kAEShowShutdownDialog, kAEShutDown:
             return true

@@ -180,6 +180,59 @@ struct ApplicationQuitCoordinatorTests {
         #expect(coordinator.isExternalRelaunchPending == false)
     }
 
+    @Test
+    func externalRelaunchRetryStillSkipsConfirmationAfterShutdownFailure() async {
+        let failure = ProjectShutdownFailure(projectName: "api", message: "busy")
+        var confirmationCount = 0
+        var shouldFail = true
+        var replies: [Bool] = []
+        let coordinator = ApplicationQuitCoordinator(
+            confirmQuit: { _ in
+                confirmationCount += 1
+                return false
+            },
+            presentFailures: { _ in }
+        )
+        coordinator.registerShutdownHandler {
+            shouldFail ? [failure] : []
+        }
+
+        coordinator.markExternalRelaunchPending()
+        let firstReply = coordinator.handleApplicationShouldTerminate { replies.append($0) }
+        #expect(firstReply == .terminateLater)
+        await waitUntil { replies.count == 1 }
+        #expect(replies == [false])
+        #expect(confirmationCount == 0)
+        #expect(coordinator.isExternalRelaunchPending)
+
+        shouldFail = false
+        let secondReply = coordinator.handleApplicationShouldTerminate { replies.append($0) }
+        #expect(secondReply == .terminateLater)
+        await waitUntil { replies.count == 2 }
+        #expect(replies == [false, true])
+        #expect(confirmationCount == 0)
+        #expect(coordinator.isExternalRelaunchPending == false)
+    }
+
+    @Test
+    func clearingExternalRelaunchRestoresQuitConfirmation() {
+        var confirmationCount = 0
+        let coordinator = ApplicationQuitCoordinator(
+            confirmQuit: { _ in
+                confirmationCount += 1
+                return false
+            },
+            presentFailures: { _ in }
+        )
+
+        coordinator.markExternalRelaunchPending()
+        coordinator.clearExternalRelaunchPending()
+
+        let reply = coordinator.handleApplicationShouldTerminate { _ in }
+        #expect(reply == .terminateCancel)
+        #expect(confirmationCount == 1)
+    }
+
     private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async {
         for _ in 0..<100 {
             if condition() {

@@ -9,6 +9,7 @@ final class ApplicationUpdateController: NSObject, SPUUpdaterDelegate {
 
     @ObservationIgnored private let allowedUpdateChannels: Set<String>
     @ObservationIgnored private let onUpdaterWillRelaunch: @MainActor () -> Void
+    @ObservationIgnored private let onUpdaterDidAbortOrFinishCycle: @MainActor () -> Void
     @ObservationIgnored private var updaterController: SPUStandardUpdaterController?
     @ObservationIgnored private var canCheckForUpdatesObservation: NSKeyValueObservation?
 
@@ -21,10 +22,14 @@ final class ApplicationUpdateController: NSObject, SPUUpdaterDelegate {
         ) as? String ?? "stable",
         onUpdaterWillRelaunch: @escaping @MainActor () -> Void = {
             ApplicationQuitCoordinator.shared.markExternalRelaunchPending()
+        },
+        onUpdaterDidAbortOrFinishCycle: @escaping @MainActor () -> Void = {
+            ApplicationQuitCoordinator.shared.clearExternalRelaunchPending()
         }
     ) {
         allowedUpdateChannels = Self.allowedChannels(for: updateChannel)
         self.onUpdaterWillRelaunch = onUpdaterWillRelaunch
+        self.onUpdaterDidAbortOrFinishCycle = onUpdaterDidAbortOrFinishCycle
         super.init()
 
         if updaterEnabled {
@@ -57,6 +62,14 @@ final class ApplicationUpdateController: NSObject, SPUUpdaterDelegate {
 
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
         onUpdaterWillRelaunch()
+    }
+
+    func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+        onUpdaterDidAbortOrFinishCycle()
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        onUpdaterDidAbortOrFinishCycle()
     }
 
     static func allowedChannels(for updateChannel: String) -> Set<String> {

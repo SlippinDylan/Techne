@@ -59,6 +59,10 @@ final class ApplicationQuitCoordinator {
         isExternalRelaunchPending = true
     }
 
+    func clearExternalRelaunchPending() {
+        isExternalRelaunchPending = false
+    }
+
     func requestQuit() {
         Task {
             if await prepareForTermination() { terminateApplication() }
@@ -76,10 +80,7 @@ final class ApplicationQuitCoordinator {
             return .terminateCancel
         }
 
-        let externalRelaunch = isExternalRelaunchPending
-        isExternalRelaunchPending = false
-
-        if requiresConfirmation && !externalRelaunch {
+        if requiresConfirmation && !isExternalRelaunchPending {
             let runningCount = runningProjectCountHandler?() ?? 0
             guard confirmQuit(runningCount) else {
                 return .terminateCancel
@@ -88,6 +89,9 @@ final class ApplicationQuitCoordinator {
 
         Task {
             let shouldTerminate = await prepareForTermination()
+            if shouldTerminate {
+                isExternalRelaunchPending = false
+            }
             reply(shouldTerminate)
         }
         return .terminateLater
