@@ -60,10 +60,10 @@ Relay は、同じローカルリポジトリへ何度も戻ってくる開発�
 ```bash
 brew tap slippindylan/tap
 brew trust --tap slippindylan/tap
-brew install --cask relay
+brew install --cask slippindylan/tap/relay
 ```
 
-ベータ版を追跡したい場合は `relay@beta` をインストールしてください。
+ベータ版を追跡したい場合は `slippindylan/tap/relay@beta` をインストールしてください。
 
 ### DMG
 
@@ -85,7 +85,7 @@ brew install --cask relay
 5. Web プロジェクトでは、検出されたサーバー URL をインストール済みブラウザで開けます。
 6. Android の場合は **Android App Deployment** を開き、USB デバッグ有効なデバイスを接続して APK を選択・配布します。
 
-メインウインドウを閉じても、Relay はメニューバーで稼働を続けます。ステータスメニューから **Quit Relay** を選ぶと、管理対象の Shell 開発サービスを安全に停止してから終了し、WeChat DevTools などの外部アプリは開いたままにします。起動時にはプロジェクトパスと起動コマンドの識別子に基づいて存続中の Shell プロジェクトプロセスを再関連付けします。
+メインウインドウを閉じても（`⌘W`）、Relay は Dock に常駐して稼働を続け、Dock アイコンをクリックすると再びウインドウを開けます。`⌘Q` やメニューバー、Dock から Relay を終了すると確認ダイアログが表示され、承諾後に管理対象の Shell 開発サービスを安全に停止してから終了し、WeChat DevTools などの外部アプリは開いたままにします。起動時にはプロジェクトパスと起動コマンドの識別子に基づいて存続中の Shell プロジェクトプロセスを再関連付けします。
 
 ### 設定・バックアップ・言語
 

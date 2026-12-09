@@ -66,4 +66,33 @@ struct ApplicationRelaunchControllerTests {
 
         #expect(reopenCount == 1)
     }
+
+    @Test
+    func pendingRelaunchTerminatesImmediatelyWithoutConfirmation() async {
+        var confirmationCount = 0
+        let quit = ApplicationQuitCoordinator(
+            confirmQuit: { _ in
+                confirmationCount += 1
+                return false
+            },
+            presentFailures: { _ in }
+        )
+        let controller = ApplicationRelaunchController(
+            prepareForTermination: quit.prepareForTermination,
+            terminateApplication: {}
+        )
+        let delegate = AppDelegate(
+            relaunchController: controller,
+            quitCoordinator: quit,
+            flushLogs: {},
+            reopenApplication: {},
+            replyToTermination: { _ in }
+        )
+
+        #expect(await controller.requestRelaunch())
+        let reply = delegate.applicationShouldTerminate(NSApplication.shared)
+
+        #expect(reply == .terminateNow)
+        #expect(confirmationCount == 0)
+    }
 }

@@ -60,10 +60,10 @@ Core workflows:
 ```bash
 brew tap slippindylan/tap
 brew trust --tap slippindylan/tap
-brew install --cask relay
+brew install --cask slippindylan/tap/relay
 ```
 
-To track beta releases instead, install `relay@beta`.
+To track beta releases instead, install `slippindylan/tap/relay@beta`.
 
 ### DMG
 
@@ -85,7 +85,7 @@ Download a DMG from the [Relay Releases page](https://github.com/SlippinDylan/Re
 5. For a web project, launch an installed browser against the detected server URL.
 6. For Android, open **Android App Deployment**, connect a USB-debugging device, pick an APK, and deploy.
 
-Closing the main window keeps Relay running in the menu bar. Choosing **Quit Relay** from the status-item menu stops managed shell development services before exit while leaving external apps such as WeChat DevTools open. On launch, Relay reconciles surviving shell project processes by project path and start-command identity.
+Closing the main window (`⌘W`) keeps Relay running in the Dock—click the Dock icon to reopen it. Quitting Relay (`⌘Q`, menu bar, or Dock) asks for confirmation before stopping managed shell development services and exiting, while leaving external apps such as WeChat DevTools open. On launch, Relay reconciles surviving shell project processes by project path and start-command identity.
 
 ### Settings, backups, and language
 

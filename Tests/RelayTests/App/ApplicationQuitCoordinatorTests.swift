@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 @testable import Relay
 
@@ -9,6 +10,7 @@ struct ApplicationQuitCoordinatorTests {
         var terminationCount = 0
         let coordinator = ApplicationQuitCoordinator(
             terminateApplication: { terminationCount += 1 },
+            confirmQuit: { _ in true },
             presentFailures: { _ in }
         )
         coordinator.registerShutdownHandler {
@@ -31,6 +33,7 @@ struct ApplicationQuitCoordinatorTests {
         var terminationCount = 0
         let coordinator = ApplicationQuitCoordinator(
             terminateApplication: { terminationCount += 1 },
+            confirmQuit: { _ in true },
             presentFailures: { presentedFailures.append($0) }
         )
         coordinator.registerShutdownHandler { [failure] in [failure] }
@@ -41,6 +44,84 @@ struct ApplicationQuitCoordinatorTests {
         #expect(terminationCount == 0)
         #expect(presentedFailures == [[failure]])
         #expect(coordinator.isQuitting == false)
+    }
+
+    @Test
+    func cancelledTerminationConfirmationDoesNotShutDownProjects() {
+        var confirmedRunningCount: Int?
+        var shutdownCount = 0
+        var replyResult: Bool?
+        let coordinator = ApplicationQuitCoordinator(
+            confirmQuit: { runningCount in
+                confirmedRunningCount = runningCount
+                return false
+            },
+            presentFailures: { _ in }
+        )
+        coordinator.registerRunningProjectCountHandler { 2 }
+        coordinator.registerShutdownHandler {
+            shutdownCount += 1
+            return []
+        }
+
+        let reply = coordinator.handleApplicationShouldTerminate { replyResult = $0 }
+
+        #expect(reply == .terminateCancel)
+        #expect(confirmedRunningCount == 2)
+        #expect(shutdownCount == 0)
+        #expect(replyResult == nil)
+    }
+
+    @Test
+    func confirmedTerminationShutsDownProjectsBeforeReplyingTrue() async {
+        var shutdownCount = 0
+        var replyResult: Bool?
+        let coordinator = ApplicationQuitCoordinator(
+            confirmQuit: { _ in true },
+            presentFailures: { _ in }
+        )
+        coordinator.registerShutdownHandler {
+            shutdownCount += 1
+            return []
+        }
+
+        let reply = coordinator.handleApplicationShouldTerminate { replyResult = $0 }
+        #expect(reply == .terminateLater)
+        await waitUntil { replyResult != nil }
+
+        #expect(shutdownCount == 1)
+        #expect(replyResult == true)
+        #expect(coordinator.handleApplicationShouldTerminate { _ in } == .terminateNow)
+    }
+
+    @Test
+    func shutdownFailureAfterConfirmationRepliesFalseAndAllowsRetry() async {
+        let failure = ProjectShutdownFailure(projectName: "api", message: "busy")
+        var presentedFailures: [[ProjectShutdownFailure]] = []
+        var shouldFail = true
+        var replies: [Bool] = []
+        let coordinator = ApplicationQuitCoordinator(
+            confirmQuit: { _ in true },
+            presentFailures: { presentedFailures.append($0) }
+        )
+        coordinator.registerShutdownHandler {
+            shouldFail ? [failure] : []
+        }
+
+        let firstReply = coordinator.handleApplicationShouldTerminate { replies.append($0) }
+        #expect(firstReply == .terminateLater)
+        await waitUntil { replies.count == 1 }
+
+        #expect(replies == [false])
+        #expect(presentedFailures == [[failure]])
+        #expect(coordinator.isQuitting == false)
+
+        shouldFail = false
+        let secondReply = coordinator.handleApplicationShouldTerminate { replies.append($0) }
+        #expect(secondReply == .terminateLater)
+        await waitUntil { replies.count == 2 }
+
+        #expect(replies == [false, true])
     }
 
     private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async {

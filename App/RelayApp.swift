@@ -52,7 +52,8 @@ struct RelayApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             MainWindowNavigationCommands()
-            RelayAppCommands()
+            RelayAppCommands(updateController: updateController)
+            SidebarCommands()
             ProjectDetailCommands()
         }
 
@@ -71,6 +72,7 @@ struct RelayApp: App {
 }
 
 struct RelayAppCommands: Commands {
+    let updateController: ApplicationUpdateController
     @Environment(\.openSettings) private var openSettings
 
     var body: some Commands {
@@ -81,11 +83,32 @@ struct RelayAppCommands: Commands {
             }
         }
 
+        CommandGroup(before: .systemServices) {
+            Button("检查更新…") {
+                updateController.checkForUpdates()
+            }
+            .disabled(!updateController.canCheckForUpdates)
+        }
+
         CommandGroup(replacing: .appTermination) {
-            Button("关闭 Relay 窗口") {
-                MainWindowNavigationCoordinator.shared.closeMainWindow()
+            Button("退出 Relay") {
+                NSApp.terminate(nil)
             }
             .keyboardShortcut("q", modifiers: .command)
+        }
+
+        CommandGroup(replacing: .newItem) {}
+        CommandGroup(replacing: .saveItem) {}
+        CommandGroup(replacing: .printItem) {}
+        CommandGroup(replacing: .importExport) {}
+        CommandGroup(replacing: .textFormatting) {}
+        CommandGroup(replacing: .help) {}
+
+        CommandGroup(before: .windowSize) {
+            Button("关闭窗口") {
+                NSApp.keyWindow?.performClose(nil)
+            }
+            .keyboardShortcut("w", modifiers: .command)
         }
     }
 }

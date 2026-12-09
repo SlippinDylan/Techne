@@ -13,6 +13,10 @@ final class ApplicationRelaunchController {
     private let terminateApplication: () -> Void
     private var isRelaunchRequested = false
 
+    var isRelaunchPending: Bool {
+        isRelaunchRequested
+    }
+
     init(
         prepareForTermination: @escaping () async -> Bool = ApplicationQuitCoordinator.shared.prepareForTermination,
         terminateApplication: @escaping () -> Void = { NSApp.terminate(nil) }

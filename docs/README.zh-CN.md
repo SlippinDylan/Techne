@@ -60,10 +60,10 @@ Relay 面向需要反复处理同一批本地仓库的开发者。只需手动�
 ```bash
 brew tap slippindylan/tap
 brew trust --tap slippindylan/tap
-brew install --cask relay
+brew install --cask slippindylan/tap/relay
 ```
 
-如需跟随测试版更新，可改用 `relay@beta`。
+如需跟随测试版更新，可改用 `slippindylan/tap/relay@beta`。
 
 ### DMG
 
@@ -85,7 +85,7 @@ brew install --cask relay
 5. Web 项目可选择已安装浏览器打开检测到的服务地址。
 6. Android 部署请在**安卓应用部署**页面连接开启 USB 调试的设备，选择 APK 后部署。
 
-关闭主窗口后，Relay 会继续在菜单栏中运行。从状态栏菜单选择**退出 Relay**时，应用会先安全停止受管理的 Shell 开发服务再退出，而微信开发者工具等外部应用保持打开。启动时，Relay 会按项目路径与启动命令标识重新接管仍然存活的 Shell 项目进程。
+关闭主窗口（`⌘W`）后，Relay 会继续在 Dock 栏后台运行，点击 Dock 图标即可重新打开主窗口。按 `⌘Q` 或通过菜单栏、Dock 退出 Relay 时，应用会先弹出确认提示，确认后安全停止受管理的 Shell 开发服务再退出，而微信开发者工具等外部应用保持打开。启动时，Relay 会按项目路径与启动命令标识重新接管仍然存活的 Shell 项目进程。
 
 ### 设置、备份与语言
 
