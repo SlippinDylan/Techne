@@ -37,11 +37,11 @@ final class StatusItemController: NSObject {
     func configure(_ button: NSStatusBarButton) {
         let image = NSImage(
             systemSymbolName: "macbook.and.iphone",
-            accessibilityDescription: "Techne"
+            accessibilityDescription: "Relay"
         )
         image?.isTemplate = true
         button.image = image
-        button.toolTip = "Techne"
+        button.toolTip = "Relay"
         button.target = self
         button.action = #selector(handleStatusItemClick)
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -64,7 +64,7 @@ final class StatusItemController: NSObject {
 
         menu.addItem(.separator())
 
-        let quitTitle = AppLocalized("退出 Techne")
+        let quitTitle = AppLocalized("退出 Relay")
         let quitItem = NSMenuItem(
             title: quitTitle,
             action: #selector(quitApplication(_:)),

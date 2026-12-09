@@ -132,7 +132,7 @@ nonisolated enum ProjectDependencyResolver {
         })
 
         var hasher = SHA256()
-        hasher.update(data: Data("techne-dependencies-v1\n".utf8))
+        hasher.update(data: Data("relay-dependencies-v1\n".utf8))
         for (name, url) in records {
             hasher.update(data: Data("\(name)\n".utf8))
             if let data = try? Data(contentsOf: url) {

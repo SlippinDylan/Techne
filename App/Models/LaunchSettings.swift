@@ -1,6 +1,6 @@
 //
 //  LaunchSettings.swift
-//  Techne
+//  Relay
 //
 //  Created by SlippinDylan on 2026/03/10.
 //

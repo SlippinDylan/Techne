@@ -15,21 +15,21 @@
 ## File Structure
 
 **Create**
-- `Techne/Views/Shared/Components/ConsolePanelStyle.swift`
+- `Relay/Views/Shared/Components/ConsolePanelStyle.swift`
   Pure role-based metrics and palette definitions for console-like surfaces.
-- `Techne/Views/Shared/Components/ConsolePanelContainer.swift`
+- `Relay/Views/Shared/Components/ConsolePanelContainer.swift`
   Shared SwiftUI shell for terminal/log panels with header, separator, and inner viewport support.
-- `TechneTests/Views/ConsolePanelStyleTests.swift`
+- `RelayTests/Views/ConsolePanelStyleTests.swift`
   Unit tests for role-specific metrics so the visual system stays deterministic.
 
 **Modify**
-- `Techne/Views/Shared/Components/TerminalPanel.swift`
+- `Relay/Views/Shared/Components/TerminalPanel.swift`
   Move container chrome out of ad hoc modifiers and onto the shared console container.
-- `Techne/Views/ProjectCard.swift`
+- `Relay/Views/ProjectCard.swift`
   Keep project command output on `TerminalPanel`, but use the unified embedded-console role consistently.
-- `Techne/Views/ADBDeployView.swift`
+- `Relay/Views/ADBDeployView.swift`
   Keep Android deployment output on `TerminalPanel`, but align toolbar/content spacing with the shared console shell.
-- `Techne/Views/Log/LogView.swift`
+- `Relay/Views/Log/LogView.swift`
   Apply the same console shell to the structured log list while preserving filtering, selection, and copy actions.
 
 ## Scope Guardrails
@@ -49,16 +49,16 @@
 ### Task 1: Create The Shared Console Surface Style
 
 **Files:**
-- Create: `Techne/Views/Shared/Components/ConsolePanelStyle.swift`
-- Create: `TechneTests/Views/ConsolePanelStyleTests.swift`
+- Create: `Relay/Views/Shared/Components/ConsolePanelStyle.swift`
+- Create: `RelayTests/Views/ConsolePanelStyleTests.swift`
 
 - [ ] **Step 1: Write the failing tests for console panel metrics**
 
-Create `TechneTests/Views/ConsolePanelStyleTests.swift` with:
+Create `RelayTests/Views/ConsolePanelStyleTests.swift` with:
 
 ```swift
 import Testing
-@testable import Techne
+@testable import Relay
 
 struct ConsolePanelStyleTests {
     @Test
@@ -90,14 +90,14 @@ struct ConsolePanelStyleTests {
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/Views/ConsolePanelStyleTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/Views/ConsolePanelStyleTests
 ```
 
 Expected: FAIL because `ConsolePanelStyle` does not exist yet.
 
 - [ ] **Step 3: Implement the style model**
 
-Create `Techne/Views/Shared/Components/ConsolePanelStyle.swift`:
+Create `Relay/Views/Shared/Components/ConsolePanelStyle.swift`:
 
 ```swift
 import Foundation
@@ -151,7 +151,7 @@ enum ConsolePanelStyle {
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/Views/ConsolePanelStyleTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/Views/ConsolePanelStyleTests
 ```
 
 Expected: PASS.
@@ -159,20 +159,20 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Techne/Views/Shared/Components/ConsolePanelStyle.swift TechneTests/Views/ConsolePanelStyleTests.swift
+git add Relay/Views/Shared/Components/ConsolePanelStyle.swift RelayTests/Views/ConsolePanelStyleTests.swift
 git commit -m "feat: add shared console panel style"
 ```
 
 ### Task 2: Build A Reusable Console Panel Container
 
 **Files:**
-- Create: `Techne/Views/Shared/Components/ConsolePanelContainer.swift`
-- Modify: `Techne/Views/Shared/Components/TerminalPanel.swift`
-- Test: `TechneTests/Views/ConsolePanelStyleTests.swift`
+- Create: `Relay/Views/Shared/Components/ConsolePanelContainer.swift`
+- Modify: `Relay/Views/Shared/Components/TerminalPanel.swift`
+- Test: `RelayTests/Views/ConsolePanelStyleTests.swift`
 
 - [ ] **Step 1: Extend tests with a regression for explicit role intent**
 
-Append to `TechneTests/Views/ConsolePanelStyleTests.swift`:
+Append to `RelayTests/Views/ConsolePanelStyleTests.swift`:
 
 ```swift
 @Test
@@ -189,14 +189,14 @@ func embeddedTerminalRoleRetainsHeaderDividerForToolbarPanels() {
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/Views/ConsolePanelStyleTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/Views/ConsolePanelStyleTests
 ```
 
 Expected: PASS.
 
 - [ ] **Step 3: Implement the shared container and refactor `TerminalPanel` onto it**
 
-Create `Techne/Views/Shared/Components/ConsolePanelContainer.swift`:
+Create `Relay/Views/Shared/Components/ConsolePanelContainer.swift`:
 
 ```swift
 import SwiftUI
@@ -250,7 +250,7 @@ extension ConsolePanelContainer where Header == EmptyView {
 }
 ```
 
-Refactor `Techne/Views/Shared/Components/TerminalPanel.swift` so the streaming text stays local but the shell moves to the container:
+Refactor `Relay/Views/Shared/Components/TerminalPanel.swift` so the streaming text stays local but the shell moves to the container:
 
 ```swift
 private var terminalBody: some View {
@@ -306,8 +306,8 @@ private var terminalBody: some View {
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/Views/ConsolePanelStyleTests
-xcodebuild build -quiet -project Techne.xcodeproj -scheme Techne -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/Views/ConsolePanelStyleTests
+xcodebuild build -quiet -project Relay.xcodeproj -scheme Relay -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
 ```
 
 Expected: tests PASS, build succeeds.
@@ -315,20 +315,20 @@ Expected: tests PASS, build succeeds.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Techne/Views/Shared/Components/ConsolePanelContainer.swift Techne/Views/Shared/Components/TerminalPanel.swift TechneTests/Views/ConsolePanelStyleTests.swift
+git add Relay/Views/Shared/Components/ConsolePanelContainer.swift Relay/Views/Shared/Components/TerminalPanel.swift RelayTests/Views/ConsolePanelStyleTests.swift
 git commit -m "feat: refactor terminal panel onto shared console shell"
 ```
 
 ### Task 3: Roll The Shared Console Shell Across Runtime Output Panels
 
 **Files:**
-- Modify: `Techne/Views/ProjectCard.swift`
-- Modify: `Techne/Views/ADBDeployView.swift`
-- Test: `TechneTests/Views/ProjectTerminalVisibilityTests.swift`
+- Modify: `Relay/Views/ProjectCard.swift`
+- Modify: `Relay/Views/ADBDeployView.swift`
+- Test: `RelayTests/Views/ProjectTerminalVisibilityTests.swift`
 
 - [ ] **Step 1: Add a regression test that keeps runtime output visible after the panel refactor**
 
-Append to `TechneTests/Views/ProjectTerminalVisibilityTests.swift`:
+Append to `RelayTests/Views/ProjectTerminalVisibilityTests.swift`:
 
 ```swift
 @Test
@@ -347,7 +347,7 @@ func keepsConsoleVisibleForRunningProjectEvenWithoutBufferedOutput() {
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/Views/ProjectTerminalVisibilityTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/Views/ProjectTerminalVisibilityTests
 ```
 
 Expected: PASS.
@@ -401,8 +401,8 @@ Manual review target while implementing:
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/Views/ProjectTerminalVisibilityTests
-xcodebuild build -quiet -project Techne.xcodeproj -scheme Techne -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/Views/ProjectTerminalVisibilityTests
+xcodebuild build -quiet -project Relay.xcodeproj -scheme Relay -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
 ```
 
 Expected: tests PASS, build succeeds.
@@ -410,19 +410,19 @@ Expected: tests PASS, build succeeds.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Techne/Views/ProjectCard.swift Techne/Views/ADBDeployView.swift TechneTests/Views/ProjectTerminalVisibilityTests.swift
+git add Relay/Views/ProjectCard.swift Relay/Views/ADBDeployView.swift RelayTests/Views/ProjectTerminalVisibilityTests.swift
 git commit -m "feat: align runtime output panels"
 ```
 
 ### Task 4: Align The Log Window To The Same Console Family
 
 **Files:**
-- Modify: `Techne/Views/Log/LogView.swift`
-- Test: `TechneTests/Views/ConsolePanelStyleTests.swift`
+- Modify: `Relay/Views/Log/LogView.swift`
+- Test: `RelayTests/Views/ConsolePanelStyleTests.swift`
 
 - [ ] **Step 1: Add a regression test for the log-window role**
 
-Append to `TechneTests/Views/ConsolePanelStyleTests.swift`:
+Append to `RelayTests/Views/ConsolePanelStyleTests.swift`:
 
 ```swift
 @Test
@@ -439,14 +439,14 @@ func logWindowRoleDoesNotImposeFixedViewportHeight() {
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/Views/ConsolePanelStyleTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/Views/ConsolePanelStyleTests
 ```
 
 Expected: PASS.
 
 - [ ] **Step 3: Wrap the structured log list in the shared shell without replacing the `List`**
 
-Refactor `Techne/Views/Log/LogView.swift`:
+Refactor `Relay/Views/Log/LogView.swift`:
 
 ```swift
 private var logListCard: some View {
@@ -496,8 +496,8 @@ This keeps the log window’s data behavior intact while making the container fe
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/Views/ConsolePanelStyleTests
-xcodebuild build -quiet -project Techne.xcodeproj -scheme Techne -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/Views/ConsolePanelStyleTests
+xcodebuild build -quiet -project Relay.xcodeproj -scheme Relay -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
 ```
 
 Expected: tests PASS, build succeeds.
@@ -505,7 +505,7 @@ Expected: tests PASS, build succeeds.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Techne/Views/Log/LogView.swift TechneTests/Views/ConsolePanelStyleTests.swift
+git add Relay/Views/Log/LogView.swift RelayTests/Views/ConsolePanelStyleTests.swift
 git commit -m "feat: align log window console chrome"
 ```
 
@@ -520,9 +520,9 @@ git commit -m "feat: align log window console chrome"
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' \
-  -only-testing:TechneTests/Views/ConsolePanelStyleTests \
-  -only-testing:TechneTests/Views/ProjectTerminalVisibilityTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' \
+  -only-testing:RelayTests/Views/ConsolePanelStyleTests \
+  -only-testing:RelayTests/Views/ProjectTerminalVisibilityTests
 ```
 
 Expected: PASS.
@@ -532,7 +532,7 @@ Expected: PASS.
 Run:
 
 ```bash
-xcodebuild build -quiet -project Techne.xcodeproj -scheme Techne -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
+xcodebuild build -quiet -project Relay.xcodeproj -scheme Relay -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
 ```
 
 Expected: BUILD SUCCEEDED.

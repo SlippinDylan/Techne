@@ -15,33 +15,33 @@
 ## File Structure
 
 **Create**
-- `Techne/Views/Shared/Scrolling/AppScrollerPolicy.swift`
+- `Relay/Views/Shared/Scrolling/AppScrollerPolicy.swift`
   Maps high-level surface roles to concrete AppKit scroller configuration.
-- `Techne/Views/Shared/Scrolling/AppScrollChrome.swift`
+- `Relay/Views/Shared/Scrolling/AppScrollChrome.swift`
   SwiftUI modifier plus AppKit bridge that finds the underlying `NSScrollView` and applies policy.
-- `TechneTests/App/AppScrollerPolicyTests.swift`
+- `RelayTests/App/AppScrollerPolicyTests.swift`
   Unit tests for policy resolution and system-preference fallback behavior.
 
 **Modify**
-- `Techne/ContentView.swift`
+- `Relay/ContentView.swift`
   Apply standard scroll chrome to the sidebar `List` and settings `ScrollView`.
-- `Techne/Views/ProjectListView.swift`
+- `Relay/Views/ProjectListView.swift`
   Apply standard scroll chrome to the main project content area.
-- `Techne/Views/Log/LogView.swift`
+- `Relay/Views/Log/LogView.swift`
   Apply standard scroll chrome to the log `List`.
-- `Techne/Views/CommandConfigView.swift`
+- `Relay/Views/CommandConfigView.swift`
   Apply compact scroll chrome to the command-config collection.
-- `Techne/Views/CommandConfig/Components/CommandConfigEditSheet.swift`
+- `Relay/Views/CommandConfig/Components/CommandConfigEditSheet.swift`
   Apply compact scroll chrome to the edit sheet form.
-- `Techne/Views/DevEnvironment/Components/Sheets/BrowserInstancesSheet.swift`
+- `Relay/Views/DevEnvironment/Components/Sheets/BrowserInstancesSheet.swift`
   Apply compact scroll chrome to the browser-instance sheet.
-- `Techne/Views/Shared/Components/TerminalPanel.swift`
+- `Relay/Views/Shared/Components/TerminalPanel.swift`
   Apply compact scroll chrome to terminal output.
-- `Techne/TechneApp.swift`
+- `Relay/RelayApp.swift`
   Restore standard termination commands and pin the menu bar extra to menu style.
-- `Techne/Views/MenuBarView.swift`
+- `Relay/Views/MenuBarView.swift`
   Give the quit row an explicit `Cmd+Q` shortcut so the open menu handles quit immediately.
-- `Techne/AppDelegate.swift`
+- `Relay/AppDelegate.swift`
   Remove the custom `Cmd+Q` event monitor and keep only lifecycle responsibilities that still belong in the delegate.
 
 ## Implementation Notes
@@ -56,16 +56,16 @@
 ### Task 1: Introduce The Shared Scroller Policy
 
 **Files:**
-- Create: `Techne/Views/Shared/Scrolling/AppScrollerPolicy.swift`
-- Create: `Techne/Views/Shared/Scrolling/AppScrollChrome.swift`
-- Test: `TechneTests/App/AppScrollerPolicyTests.swift`
+- Create: `Relay/Views/Shared/Scrolling/AppScrollerPolicy.swift`
+- Create: `Relay/Views/Shared/Scrolling/AppScrollChrome.swift`
+- Test: `RelayTests/App/AppScrollerPolicyTests.swift`
 
 - [ ] **Step 1: Write the failing tests for policy resolution**
 
 ```swift
 import AppKit
 import Testing
-@testable import Techne
+@testable import Relay
 
 struct AppScrollerPolicyTests {
     @Test
@@ -99,14 +99,14 @@ struct AppScrollerPolicyTests {
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/AppScrollerPolicyTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/AppScrollerPolicyTests
 ```
 
 Expected: FAIL because `AppScrollerPolicy` does not exist yet.
 
 - [ ] **Step 3: Implement the policy type and SwiftUI modifier**
 
-Create `Techne/Views/Shared/Scrolling/AppScrollerPolicy.swift`:
+Create `Relay/Views/Shared/Scrolling/AppScrollerPolicy.swift`:
 
 ```swift
 import AppKit
@@ -162,7 +162,7 @@ enum AppScrollerPolicy {
 }
 ```
 
-Create `Techne/Views/Shared/Scrolling/AppScrollChrome.swift`:
+Create `Relay/Views/Shared/Scrolling/AppScrollChrome.swift`:
 
 ```swift
 import SwiftUI
@@ -223,7 +223,7 @@ private struct AppScrollViewConfigurator: NSViewRepresentable {
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/AppScrollerPolicyTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/AppScrollerPolicyTests
 ```
 
 Expected: PASS.
@@ -231,25 +231,25 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Techne/Views/Shared/Scrolling/AppScrollerPolicy.swift Techne/Views/Shared/Scrolling/AppScrollChrome.swift TechneTests/App/AppScrollerPolicyTests.swift
+git add Relay/Views/Shared/Scrolling/AppScrollerPolicy.swift Relay/Views/Shared/Scrolling/AppScrollChrome.swift RelayTests/App/AppScrollerPolicyTests.swift
 git commit -m "feat: add shared scroller policy"
 ```
 
 ### Task 2: Apply Scroll Chrome To All App-Owned Scroll Surfaces
 
 **Files:**
-- Modify: `Techne/ContentView.swift`
-- Modify: `Techne/Views/ProjectListView.swift`
-- Modify: `Techne/Views/Log/LogView.swift`
-- Modify: `Techne/Views/CommandConfigView.swift`
-- Modify: `Techne/Views/CommandConfig/Components/CommandConfigEditSheet.swift`
-- Modify: `Techne/Views/DevEnvironment/Components/Sheets/BrowserInstancesSheet.swift`
-- Modify: `Techne/Views/Shared/Components/TerminalPanel.swift`
-- Test: `TechneTests/App/AppScrollerPolicyTests.swift`
+- Modify: `Relay/ContentView.swift`
+- Modify: `Relay/Views/ProjectListView.swift`
+- Modify: `Relay/Views/Log/LogView.swift`
+- Modify: `Relay/Views/CommandConfigView.swift`
+- Modify: `Relay/Views/CommandConfig/Components/CommandConfigEditSheet.swift`
+- Modify: `Relay/Views/DevEnvironment/Components/Sheets/BrowserInstancesSheet.swift`
+- Modify: `Relay/Views/Shared/Components/TerminalPanel.swift`
+- Test: `RelayTests/App/AppScrollerPolicyTests.swift`
 
 - [ ] **Step 1: Extend the tests with a regression for utility surfaces**
 
-Add this test to `TechneTests/App/AppScrollerPolicyTests.swift`:
+Add this test to `RelayTests/App/AppScrollerPolicyTests.swift`:
 
 ```swift
 @Test
@@ -270,7 +270,7 @@ func utilityPanelKeepsLegacyVisibilityWhenSystemWantsVisibleScrollBars() {
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/AppScrollerPolicyTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/AppScrollerPolicyTests
 ```
 
 Expected: PASS before wiring views. This keeps the policy locked while the surface rollout happens.
@@ -358,7 +358,7 @@ ScrollView {
 Run:
 
 ```bash
-xcodebuild build -quiet -project Techne.xcodeproj -scheme Techne -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
+xcodebuild build -quiet -project Relay.xcodeproj -scheme Relay -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
 ```
 
 Manual verification checklist:
@@ -372,28 +372,28 @@ Expected: BUILD SUCCEEDED and all checklist items pass.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Techne/ContentView.swift Techne/Views/ProjectListView.swift Techne/Views/Log/LogView.swift Techne/Views/CommandConfigView.swift Techne/Views/CommandConfig/Components/CommandConfigEditSheet.swift Techne/Views/DevEnvironment/Components/Sheets/BrowserInstancesSheet.swift Techne/Views/Shared/Components/TerminalPanel.swift TechneTests/App/AppScrollerPolicyTests.swift
+git add Relay/ContentView.swift Relay/Views/ProjectListView.swift Relay/Views/Log/LogView.swift Relay/Views/CommandConfigView.swift Relay/Views/CommandConfig/Components/CommandConfigEditSheet.swift Relay/Views/DevEnvironment/Components/Sheets/BrowserInstancesSheet.swift Relay/Views/Shared/Components/TerminalPanel.swift RelayTests/App/AppScrollerPolicyTests.swift
 git commit -m "feat: unify app scroll chrome"
 ```
 
 ### Task 3: Restore Standard Quit Semantics And Menu Bar Shortcut Routing
 
 **Files:**
-- Modify: `Techne/TechneApp.swift`
-- Modify: `Techne/Views/MenuBarView.swift`
-- Modify: `Techne/AppDelegate.swift`
+- Modify: `Relay/RelayApp.swift`
+- Modify: `Relay/Views/MenuBarView.swift`
+- Modify: `Relay/AppDelegate.swift`
 
 - [ ] **Step 1: Remove the custom quit interceptor and restore standard app termination**
 
-In `Techne/TechneApp.swift`, remove the empty replacement of `.appTermination` and pin the menu bar extra to menu mode:
+In `Relay/RelayApp.swift`, remove the empty replacement of `.appTermination` and pin the menu bar extra to menu mode:
 
 ```swift
 .commands {
     MainWindowNavigationCommands()
-    TechneAppCommands()
+    RelayAppCommands()
 }
 
-MenuBarExtra("Techne", systemImage: "macbook.and.iphone") {
+MenuBarExtra("Relay", systemImage: "macbook.and.iphone") {
     MenuBarView()
         .environment(launchSettings)
         .environment(mainWindowNavigationCoordinator)
@@ -401,7 +401,7 @@ MenuBarExtra("Techne", systemImage: "macbook.and.iphone") {
 .menuBarExtraStyle(.menu)
 ```
 
-In `Techne/AppDelegate.swift`, delete:
+In `Relay/AppDelegate.swift`, delete:
 
 ```swift
 private var eventMonitor: Any?
@@ -421,10 +421,10 @@ Keep only launch-mode handling, reopen handling, and cleanup that still exists a
 
 - [ ] **Step 2: Make the menu bar menu advertise and handle `Cmd+Q` directly**
 
-Update `Techne/Views/MenuBarView.swift`:
+Update `Relay/Views/MenuBarView.swift`:
 
 ```swift
-Button("退出 Techne") {
+Button("退出 Relay") {
     NSApp.terminate(nil)
 }
 .keyboardShortcut("q", modifiers: .command)
@@ -437,13 +437,13 @@ This keeps the menu row explicit while also allowing the open menu bar menu to e
 Run:
 
 ```bash
-xcodebuild build -quiet -project Techne.xcodeproj -scheme Techne -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
+xcodebuild build -quiet -project Relay.xcodeproj -scheme Relay -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
 ```
 
 Manual verification checklist:
 - With the main window focused, pressing `Cmd+Q` exits immediately.
 - With only the menu bar menu open, pressing `Cmd+Q` exits immediately without needing the click target.
-- Clicking the explicit `退出 Techne` row still exits.
+- Clicking the explicit `退出 Relay` row still exits.
 - Login-item launch behavior still suppresses the main window on startup.
 - Reopening from the menu bar still restores the main window correctly.
 
@@ -452,7 +452,7 @@ Expected: BUILD SUCCEEDED and all checklist items pass.
 - [ ] **Step 4: Commit**
 
 ```bash
-git add Techne/TechneApp.swift Techne/Views/MenuBarView.swift Techne/AppDelegate.swift
+git add Relay/RelayApp.swift Relay/Views/MenuBarView.swift Relay/AppDelegate.swift
 git commit -m "feat: restore standard quit behavior"
 ```
 
@@ -467,7 +467,7 @@ git commit -m "feat: restore standard quit behavior"
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/AppScrollerPolicyTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/AppScrollerPolicyTests
 ```
 
 Expected: PASS.
@@ -477,7 +477,7 @@ Expected: PASS.
 Run:
 
 ```bash
-xcodebuild build -quiet -project Techne.xcodeproj -scheme Techne -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
+xcodebuild build -quiet -project Relay.xcodeproj -scheme Relay -configuration Debug -derivedDataPath ./build-local-debug-analysis CODE_SIGNING_ALLOWED=NO
 ```
 
 Expected: BUILD SUCCEEDED.

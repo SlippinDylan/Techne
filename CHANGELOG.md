@@ -1,6 +1,6 @@
 # 更新日志
 
-这里记录 Techne 各版本的重要变化。
+这里记录 Relay 各版本的重要变化。
 
 ## [Unreleased]
 
@@ -9,13 +9,13 @@
 ### 新增
 
 - 新增主从分栏工作区布局与 IDE 风格 Git Diff 查看器（支持并排对比与统一视图、文件级与工作区级安全放弃更改及废纸篓隔离）。
-- 新增原生 `⌘,` 设置窗口与独立文件日志（`~/Library/Logs/Techne/techne.log`，支持日志等级过滤、打开/导出/清空）。
+- 新增原生 `⌘,` 设置窗口与独立文件日志（`~/Library/Logs/Relay/relay.log`，支持日志等级过滤、打开/导出/清空）。
 
 ### 调整
 
 - 将项目上下文控制项（分支切换、多启动模式、远程地址、命令配置、运行时端口与 PID）整合至项目详情顶部工具栏，并按项目类型隐藏小程序不适用的端口或 PID 信息。
 - 统一全应用空状态与提示页的液态玻璃图标风格和垂直间距；重构 Android 应用部署页居中状态视图与深色可折叠终端抽屉。
-- 将受管理浏览器实例数据迁移至 `~/Library/Application Support/studio.slippindylan.Techne/browsers/`，并统一采用 macOS 26 Liquid Glass 控件样式。
+- 将受管理浏览器实例数据迁移至 `~/Library/Application Support/studio.slippindylan.Relay/browsers/`，并统一采用 macOS 26 Liquid Glass 控件样式。
 
 ### 修复
 
@@ -27,7 +27,7 @@
 ### 修复
 
 - 停止、重启和退出时只终止同时匹配项目路径与启动命令的开发服务进程组，避免结束同目录中的终端、Codex、MCP 或其他开发工具。
-- 退出 Techne 时保留微信开发者工具及其中已打开的项目；项目级停止和重启仍按用户操作调用微信 CLI。
+- 退出 Relay 时保留微信开发者工具及其中已打开的项目；项目级停止和重启仍按用户操作调用微信 CLI。
 
 ## [0.8.0] - 2026-09-20
 
@@ -133,5 +133,5 @@
 - 所有 push 和 Pull Request 统一执行测试与无签名构建检查，main 仅在 CI 成功后进入发布判定。
 - README 改为包含功能截图的多语言版本，并展示新的应用图标。
 - 项目许可证由 MIT License 改为 Apache License 2.0。
-- 应用源码目录由 `Techne/` 调整为 `Apps/`，产品名、target、scheme 和数据路径保持不变。
-- 主应用源码由 `Apps/` 归并到 `App/`，测试 target 移入 `Tests/TechneTests/`；target、scheme 和产品行为保持不变。
+- 应用源码目录由 `Relay/` 调整为 `Apps/`，产品名、target、scheme 和数据路径保持不变。
+- 主应用源码由 `Apps/` 归并到 `App/`，测试 target 移入 `Tests/RelayTests/`；target、scheme 和产品行为保持不变。

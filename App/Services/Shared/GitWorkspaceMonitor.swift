@@ -127,7 +127,7 @@ final class GitWorkspaceMonitor {
     // Only the stream queue accesses the pending notification. The monitor owns this
     // context until invalidation and the queue barrier have completed.
     private nonisolated final class Events {
-        let queue = DispatchQueue(label: "Techne.GitWorkspaceMonitor", qos: .utility)
+        let queue = DispatchQueue(label: "Relay.GitWorkspaceMonitor", qos: .utility)
         let onNotify: @Sendable () -> Void
         let excludedPath: String
         var pending: DispatchWorkItem?
@@ -140,7 +140,7 @@ final class GitWorkspaceMonitor {
             root = location.root
             externalGitDirectory = location.externalGitDirectory
             self.onNotify = onNotify
-            let bundle = Bundle.main.bundleIdentifier ?? "studio.slippindylan.Techne"
+            let bundle = Bundle.main.bundleIdentifier ?? "studio.slippindylan.Relay"
             excludedPath = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
                 .first?.appendingPathComponent(bundle).path ?? ""
         }

@@ -3,7 +3,7 @@ import Foundation
 
 @MainActor
 final class BackupService {
-    static let defaultFilename = "techne-backup"
+    static let defaultFilename = "relay-backup"
 
     static func mergeProjects(existing: [Project], incoming: [Project]) -> [Project] {
         var seen = Set(existing.map { normalizePath($0.path) })
@@ -35,8 +35,8 @@ final class BackupService {
         projects: [Project],
         commandConfigs: [CommandConfig],
         appVersion: String? = nil
-    ) -> TechneBackupDocument {
-        TechneBackupDocument(
+    ) -> RelayBackupDocument {
+        RelayBackupDocument(
             payload: makePayload(
                 projects: projects,
                 commandConfigs: commandConfigs,
@@ -49,9 +49,9 @@ final class BackupService {
         projects: [Project],
         commandConfigs: [CommandConfig],
         appVersion: String
-    ) -> TechneBackupPayload {
-        TechneBackupPayload(
-            schemaVersion: TechneBackupPayload.supportedSchemaVersion,
+    ) -> RelayBackupPayload {
+        RelayBackupPayload(
+            schemaVersion: RelayBackupPayload.supportedSchemaVersion,
             exportedAt: Date(),
             appVersion: appVersion,
             projects: projects,
@@ -59,8 +59,8 @@ final class BackupService {
         )
     }
 
-    static func payload(from data: Data) throws -> TechneBackupPayload {
-        try TechneBackupDocument(data: data).payload
+    static func payload(from data: Data) throws -> RelayBackupPayload {
+        try RelayBackupDocument(data: data).payload
     }
 
     static func mergeImport(

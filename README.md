@@ -1,10 +1,10 @@
 <div align="center">
-  <img src="docs/images/readme/app-icon.png" width="160" height="160" alt="Techne app icon">
-  <h1>Techne</h1>
+  <img src="docs/images/readme/app-icon.png" width="160" height="160" alt="Relay app icon">
+  <h1>Relay</h1>
 </div>
 
 <div align="center">
-  <p>A native macOS app for keeping local projects, development servers, WeChat Mini Program commands, and Android APK deployment close at hand.</p>
+  <p>A native macOS app for managing local projects, development servers, WeChat Mini Program commands, and Android APK deployment.</p>
   <p>
     <a href="docs/README.zh-CN.md">简体中文</a> ·
     <a href="docs/README.zh-TW.md">繁體中文</a> ·
@@ -14,39 +14,42 @@
   </p>
 </div>
 
-## What Techne does
+## What Relay does
 
-Techne is for developers who keep returning to the same local projects. Add a project explicitly once, then check its Git branch and working tree, run its declared commands, find its listening development server, or open a browser without hunting through terminals. Port scanning can reconcile servers with projects you already manage, but it never adds unknown projects to the list.
+Relay is built for developers who keep returning to the same local repositories. Add a project explicitly once, then inspect its Git branch and working tree, run declared repository scripts, reconcile running development servers, or open an isolated browser without hunting through terminal tabs.
 
-Its main project workflows are:
+> [!IMPORTANT]
+> Projects must be added explicitly. Relay's port scanner associates listening development servers only with projects you already manage, and it rejects directories without a runnable manifest rather than guessing commands.
 
-- Web and compiled Mini Program projects are analyzed from their manifests and scripts. Techne can prepare missing dependencies before starting them.
-- Native WeChat Mini Programs open and close through the WeChat DevTools CLI without requiring a shell start command.
-- Android deployment selects an APK, finds a connected device, installs the APK through ADB, and shows the command output.
+Core workflows:
+
+- **Web and compiled Mini Programs**: Analyzed from project manifests, scripts, and lockfiles, with automatic dependency preparation before startup.
+- **Native WeChat Mini Programs**: Opened, closed, and recovered directly through the WeChat DevTools CLI without faking a shell process.
+- **Android APK deployment**: Selects an APK and connected device, reads package metadata, installs via `adb`, verifies update timestamps, and launches the app.
 
 ## In the app
 
 <table>
   <tr>
     <td width="32%">
-      <strong>Projects, Git, and servers</strong><br><br>
-      Track a project's current branch and uncommitted files, switch branches when the working tree is clean, and start, stop, or restart its service. Review changes side by side or in a unified diff. Files with both staged and unstaged edits show each comparison separately. Techne finds local listening development servers associated with managed Node, Bun, or Deno projects.
+      <strong>Development services &amp; instances</strong><br><br>
+      Track branches and uncommitted files, switch branches when clean, and start, stop, or restart services. Review changes side by side or in a unified diff—files with both staged and unstaged edits show each comparison separately. Relay detects local listening servers for managed Node, Bun, and Deno projects and pairs them with isolated browser instances.
     </td>
-    <td width="68%"><img src="docs/images/readme/development-environment.png" alt="Techne development environment with project and server status"></td>
+    <td width="68%"><img src="docs/images/readme/development-environment.png" alt="Relay Development Services and Instances workspace"></td>
   </tr>
   <tr>
     <td>
-      <strong>WeChat Mini Programs</strong><br><br>
-      Run declared Taro, UniApp, or Mpx development scripts, or open a native Mini Program in WeChat DevTools. A recovery action asks DevTools to rebuild file watching when newly added pages stop appearing.
+      <strong>WeChat Mini Program build</strong><br><br>
+      Run declared Taro, UniApp, or Mpx development scripts, or open native Mini Programs in WeChat DevTools. When newly added pages stop appearing, trigger file-watching recovery directly from Relay.
     </td>
-    <td><img src="docs/images/readme/mini-program-build.png" alt="Techne WeChat Mini Program build workspace"></td>
+    <td><img src="docs/images/readme/mini-program-build.png" alt="Relay WeChat Mini Program Build workspace"></td>
   </tr>
   <tr>
     <td>
-      <strong>Android APK deployment</strong><br><br>
-      Choose an APK and a connected Android device. Techne reads the package name, reinstalls the APK with ADB, verifies the package update time, then launches the app.
+      <strong>Android app deployment</strong><br><br>
+      Select an APK and a connected Android device. Relay extracts the package identifier, reinstalls the APK with ADB, verifies the package update timestamp, and launches the app while streaming command output.
     </td>
-    <td><img src="docs/images/readme/android-deployment.png" alt="Techne Android APK deployment workspace"></td>
+    <td><img src="docs/images/readme/android-deployment.png" alt="Relay Android App Deployment workspace"></td>
   </tr>
 </table>
 
@@ -57,93 +60,90 @@ Its main project workflows are:
 ```bash
 brew tap slippindylan/tap
 brew trust --tap slippindylan/tap
-brew install --cask techne@beta
+brew install --cask relay
 ```
+
+To track beta releases instead, install `relay@beta`.
 
 ### DMG
 
-Download a DMG from the [Techne Releases page](https://github.com/SlippinDylan/Techne/releases), open it, then drag `Techne.app` to `Applications`. The published DMGs are for Apple Silicon Macs.
+Download a DMG from the [Relay Releases page](https://github.com/SlippinDylan/Relay/releases), open it, and drag `Relay.app` to `Applications`. Published DMGs target Apple Silicon Macs.
 
-Current releases are signed with an Apple Development certificate but are not notarized by Apple. macOS may therefore block the first launch or show a developer-verification warning. If you downloaded the DMG from the official Releases page, moved the app to `Applications`, and want to proceed, remove its download quarantine attribute:
-
-```bash
-sudo xattr -rd com.apple.quarantine /Applications/Techne.app
-```
+> [!NOTE]
+> Current releases are signed with an Apple Development certificate and are not notarized by Apple, so macOS may block the first launch. If you downloaded the DMG from official Releases and moved `Relay.app` to `Applications`, remove its quarantine attribute to proceed:
+>
+> ```bash
+> sudo xattr -rd com.apple.quarantine /Applications/Relay.app
+> ```
 
 ## Quick start
 
-1. Open Techne and explicitly add a local project. Choose a development-service project or a WeChat Mini Program project.
-2. Techne reads the project's real manifest, scripts, package-manager metadata, and lockfiles. It rejects a directory when it cannot identify a runnable project instead of inventing a command.
-3. Start the project. For npm, pnpm, Yarn, or Bun projects, missing dependencies are installed automatically; later manifest or lockfile changes trigger preparation again. Commands run through the configured zsh, Bash, or fish login shell.
+1. Open Relay and explicitly add a local project (Development Services or WeChat Mini Programs).
+2. Relay reads the project's manifest, scripts, package-manager metadata, and lockfiles.
+3. Start the project. Missing dependencies for npm, pnpm, Yarn, or Bun are installed automatically at the detected workspace root, while the development command runs in your selected project directory through your configured zsh, Bash, or fish login shell.
 4. Stop or restart when needed. Normal stop and restart do not clean build caches or close managed browser windows.
-5. For a web project, select an installed browser to open its detected server.
-6. For Android, open the deployment view, connect a device, select an APK, and deploy it.
+5. For a web project, launch an installed browser against the detected server URL.
+6. For Android, open **Android App Deployment**, connect a USB-debugging device, pick an APK, and deploy.
 
-Closing the main window leaves projects running in the menu bar. Choosing Quit Techne from the status-item menu safely stops managed shell development services before the app exits, while external applications such as WeChat Developer Tools remain open. When Techne opens, it reconciles surviving shell-based project processes by project path and start-command identity; starting a project first replaces only matching managed service groups.
+Closing the main window keeps Relay running in the menu bar. Choosing **Quit Relay** from the status-item menu stops managed shell development services before exit while leaving external apps such as WeChat DevTools open. On launch, Relay reconciles surviving shell project processes by project path and start-command identity.
 
-### Language
+### Settings, backups, and language
 
-Techne supports English, Simplified Chinese, and Traditional Chinese. It follows the macOS language by default. You can choose a specific language under Settings > General; restart Techne when prompted to apply the change.
+Open **Settings** (`⌘,`) to configure launch at login, switch languages (English, Simplified Chinese, or Traditional Chinese; restart when prompted to apply), export or merge-import JSON backups of your projects and command configurations, manage file logging, or check for Sparkle updates under **About**.
 
 ### Browsers and isolated profiles
 
-Techne detects Safari, Google Chrome, Chrome Beta, Chromium, Microsoft Edge, Brave, and Arc when they are installed. Safari opens the address normally. Chrome, Chrome Beta, Chromium, Edge, Brave, and Arc are Chromium-based: Techne launches each managed instance in a separate profile directory, opens a new window, and assigns an available remote-debugging port beginning at `9222`. This keeps cookies and site storage separate from your normal browser profile and from other managed instances.
+Relay detects Safari, Google Chrome, Chrome Beta, Chromium, Microsoft Edge, Brave, and Arc. Safari opens URLs normally. For Chromium-based browsers, Relay launches each managed instance with a dedicated profile directory, a new window, and an available remote-debugging port starting at `9222`, keeping cookies and site storage separate from your personal browser profile.
 
 ### Web and WeChat Mini Program projects
 
-For shell-based projects, Techne only runs scripts declared by the repository. It recognizes common Web development scripts and WeChat targets used by Taro, UniApp, and Mpx, and supports npm, pnpm, Yarn, and Bun. Dependency installation runs at the detected workspace root while the development command still runs in the selected project directory.
+For shell-based projects, Relay only executes scripts declared by the repository. It recognizes common Web dev scripts as well as Taro, UniApp, and Mpx WeChat targets across npm, pnpm, Yarn, and Bun.
 
-Native Mini Programs with a valid root `project.config.json` use the installed WeChat DevTools CLI for open, close, and file-watching recovery. Compiled Mini Programs use their generated DevTools project directory when it is available. Techne does not bundle Node.js, a package manager, a framework CLI, or WeChat DevTools; the tools required by the project must be installed and available to the login shell.
+Native Mini Programs with a valid root `project.config.json` use the installed WeChat DevTools CLI for open, close, and file-watching recovery; compiled Mini Programs use their generated DevTools directory when available. Relay does not bundle Node.js, package managers, framework CLIs, or WeChat DevTools.
 
 ### Android APK deployment
 
-Install Android SDK Platform-Tools so `adb` is available in `PATH`, connect an Android device with USB debugging enabled, and install Android SDK Build Tools. Techne uses `aapt2` or `aapt` to read the APK package name. It first looks in `PATH`, then in `~/Library/Android/sdk/build-tools`.
+Install Android SDK Platform-Tools (`adb` in `PATH`), enable USB debugging on your Android device, and install Android SDK Build Tools. Relay resolves `aapt2` or `aapt` from `PATH` first, then `~/Library/Android/sdk/build-tools`.
 
 ## Requirements
 
-| Need | Details |
+| Component | Requirement |
 |---|---|
 | macOS | macOS 26 Tahoe or later |
-| Hardware | Apple Silicon for the published DMG |
-| Git workflows | `git` available in `PATH` for status and branch operations |
-| Managed server matching | macOS `lsof`; Techne scans listening TCP ports 3000–9999 and only associates them with projects already added |
-| Browser launching | At least one supported browser installed for that feature |
-| Web and compiled Mini Programs | Node.js and the project's package manager/framework tools available in the login shell; dependencies themselves may be prepared by Techne |
-| Native WeChat Mini Programs | WeChat DevTools installed with its CLI available inside the application bundle |
-| Android deployment | `adb`, Android SDK Build Tools (`aapt2` or `aapt`), and a USB-debugging-enabled device |
+| Hardware | Apple Silicon for published DMGs |
+| Git workflows | `git` available in `PATH` for status, diff, and branch operations |
+| Server association | macOS `lsof`; scans listening TCP ports 3000–9999 for added projects only |
+| Browser launching | At least one supported browser installed |
+| Web &amp; compiled Mini Programs | Node.js, package manager, and framework CLI available in the login shell |
+| Native WeChat Mini Programs | WeChat DevTools installed with CLI inside the app bundle |
+| Android deployment | `adb`, Android SDK Build Tools (`aapt2` or `aapt`), and a USB-debugging device |
 
 ## Data locations
 
-Project records and command configurations are stored under:
+Project records and command configurations:
 
 ```bash
-~/Library/Application Support/studio.slippindylan.Techne/
+~/Library/Application Support/studio.slippindylan.Relay/
 ```
 
-Managed Chromium instances keep their profile directories and tracking files under:
+Managed Chromium instance profiles and state:
 
 ```bash
-~/Library/Application Support/studio.slippindylan.Techne/browsers/
+~/Library/Application Support/studio.slippindylan.Relay/browsers/
 ```
 
-Application logs (`techne.log`, capped at 10 MB) are written to:
+Application logs (`relay.log`, capped at 10 MB):
 
 ```bash
-~/Library/Logs/Techne/
+~/Library/Logs/Relay/
 ```
 
 ## Build from source
 
-Source builds require macOS 26 or later and Xcode 26 or later. Clone the repository, open `Techne.xcodeproj` in Xcode, and run the `Techne` scheme. From Terminal:
+Requires macOS 26 or later and Xcode 26 or later. Clone the repository, open `Relay.xcodeproj` in Xcode, and run the `Relay` scheme, or build from Terminal:
 
 ```bash
-git clone https://github.com/SlippinDylan/Techne.git
-cd Techne
-xcodebuild -project Techne.xcodeproj -scheme Techne -configuration Debug build
+git clone https://github.com/SlippinDylan/Relay.git
+cd Relay
+xcodebuild -project Relay.xcodeproj -scheme Relay -configuration Debug build
 ```
-
-The external tools listed above are only needed for the features that use them.
-
-## License
-
-Copyright © 2025–2026 SlippinDylan Studio. Techne is licensed under the [Apache License 2.0](LICENSE).

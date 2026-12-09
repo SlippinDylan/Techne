@@ -48,7 +48,7 @@ struct ProjectStartupPlan: Equatable, Sendable {
 struct ProjectStartupCoordinator {
     nonisolated static let startPhaseMessagePrefix = "[系统] 准备启动命令: "
     nonisolated static let installCompletedMessage = "[系统] 依赖安装完成"
-    nonisolated static let controlSignalPrefix = "__TECHNE_STARTUP_PHASE__:"
+    nonisolated static let controlSignalPrefix = "__RELAY_STARTUP_PHASE__:"
 
     static func startPhaseMessage(command: String) -> String {
         AppLocalized("terminal.startup.preparing_start_prefix") + command

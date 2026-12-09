@@ -1,6 +1,6 @@
 //
 //  ADBDeployViewModel.swift
-//  Techne
+//  Relay
 //
 //  Created by SlippinDylan on 2026/03/10.
 //
@@ -373,7 +373,7 @@ final class ADBDeployViewModel {
     }
 
     private static func resolveLoginShellEnvironment(baseEnvironment: [String: String]) async -> [String: String] {
-        let marker = "__TECHNE_ADB_ENV__"
+        let marker = "__RELAY_ADB_ENV__"
         // Avoid POSIX parameter expansion so zsh, bash, and fish all execute cleanly.
         let script = "/usr/bin/printf '\(marker)\\0'; /usr/bin/env -0"
         let process = Process()

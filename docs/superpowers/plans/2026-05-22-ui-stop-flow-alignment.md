@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Unify ADB deploy UI with existing project UI patterns, close Techne-managed browser instances when a dev service project stops, and make mini app terminal output on-demand and collapsible without spreading display logic across unrelated modules.
+**Goal:** Unify ADB deploy UI with existing project UI patterns, close Relay-managed browser instances when a dev service project stops, and make mini app terminal output on-demand and collapsible without spreading display logic across unrelated modules.
 
 **Architecture:** Reuse existing visual language by extracting shared surface components instead of copying color and border rules into more views. Keep browser discovery, browser launch, browser instance persistence, and browser instance termination as separate responsibilities by introducing a lifecycle-focused service for managed browser instances. Keep mini app terminal expand/collapse state in the view layer so project persistence remains process-centric and does not absorb presentation state.
 
@@ -13,20 +13,20 @@
 ## File Structure
 
 **Modify**
-- `Techne/Views/ADBDeployView.swift`
-- `Techne/Views/ProjectCard.swift`
-- `Techne/Services/ProjectService.swift`
-- `Techne/Services/ChromeDetectionService.swift`
+- `Relay/Views/ADBDeployView.swift`
+- `Relay/Views/ProjectCard.swift`
+- `Relay/Services/ProjectService.swift`
+- `Relay/Services/ChromeDetectionService.swift`
 
 **Create**
-- `Techne/Views/Shared/Components/InteractivePathField.swift`
-- `Techne/Views/Shared/Components/TerminalPanel.swift`
-- `Techne/Services/ManagedBrowserInstanceService.swift`
-- `TechneTests/Browser/ManagedBrowserInstanceServiceTests.swift`
+- `Relay/Views/Shared/Components/InteractivePathField.swift`
+- `Relay/Views/Shared/Components/TerminalPanel.swift`
+- `Relay/Services/ManagedBrowserInstanceService.swift`
+- `RelayTests/Browser/ManagedBrowserInstanceServiceTests.swift`
 
 **Maybe Modify If Extraction Scope Expands**
-- `Techne/Views/AddProjectSheet.swift`
-- `Techne/Views/CommandConfig/Components/CommandConfigEditSheet.swift`
+- `Relay/Views/AddProjectSheet.swift`
+- `Relay/Views/CommandConfig/Components/CommandConfigEditSheet.swift`
 
 ## Design Decisions
 
@@ -36,7 +36,7 @@
 2. **Do not let `ProjectService` depend on `ChromeDetectionService` UI state.**
    `ProjectService` should invoke a browser lifecycle service that reads tracked instance records directly from persistence and terminates matching instances. UI refresh remains the responsibility of `ChromeDetectionService`.
 
-3. **Only close Techne-managed browser instances.**
+3. **Only close Relay-managed browser instances.**
    Use tracked instance metadata (`launchTarget.projectPath`) as the authority. This prevents accidental termination of unrelated user browser windows that happen to target the same port.
 
 4. **Keep mini app terminal collapse state out of `Project`.**
@@ -51,11 +51,11 @@
 ## Task 1: Extract Shared UI Surfaces
 
 **Files:**
-- Create: `Techne/Views/Shared/Components/InteractivePathField.swift`
-- Create: `Techne/Views/Shared/Components/TerminalPanel.swift`
-- Modify: `Techne/Views/AddProjectSheet.swift`
-- Modify: `Techne/Views/ADBDeployView.swift`
-- Modify: `Techne/Views/ProjectCard.swift`
+- Create: `Relay/Views/Shared/Components/InteractivePathField.swift`
+- Create: `Relay/Views/Shared/Components/TerminalPanel.swift`
+- Modify: `Relay/Views/AddProjectSheet.swift`
+- Modify: `Relay/Views/ADBDeployView.swift`
+- Modify: `Relay/Views/ProjectCard.swift`
 
 - [ ] Build `InteractivePathField` as a reusable container for click-to-select and drag-target scenarios.
   It should expose:
@@ -104,10 +104,10 @@
 ## Task 2: Add Managed Browser Lifecycle Service
 
 **Files:**
-- Create: `Techne/Services/ManagedBrowserInstanceService.swift`
-- Modify: `Techne/Services/ChromeDetectionService.swift`
-- Modify: `Techne/Services/ProjectService.swift`
-- Test: `TechneTests/Browser/ManagedBrowserInstanceServiceTests.swift`
+- Create: `Relay/Services/ManagedBrowserInstanceService.swift`
+- Modify: `Relay/Services/ChromeDetectionService.swift`
+- Modify: `Relay/Services/ProjectService.swift`
+- Test: `RelayTests/Browser/ManagedBrowserInstanceServiceTests.swift`
 
 - [ ] Introduce `ManagedBrowserInstanceService` as the service that owns termination of tracked browser instances.
   Responsibilities:
@@ -145,7 +145,7 @@
 ## Task 3: Mini App Terminal Visibility and Collapse Behavior
 
 **Files:**
-- Modify: `Techne/Views/ProjectCard.swift`
+- Modify: `Relay/Views/ProjectCard.swift`
 
 - [ ] Add local view state for the mini app terminal expansion flag.
   Recommended property:
@@ -177,11 +177,11 @@
 ## Task 4: Verification
 
 **Files:**
-- Test: `TechneTests/Browser/ManagedBrowserInstanceServiceTests.swift`
+- Test: `RelayTests/Browser/ManagedBrowserInstanceServiceTests.swift`
 - Manual verification against:
-  - `Techne/Views/ADBDeployView.swift`
-  - `Techne/Views/ProjectCard.swift`
-  - `Techne/Services/ProjectService.swift`
+  - `Relay/Views/ADBDeployView.swift`
+  - `Relay/Views/ProjectCard.swift`
+  - `Relay/Services/ProjectService.swift`
 
 - [ ] Add unit tests for path-based instance selection.
   Cases:
@@ -209,7 +209,7 @@
   Check:
   - launch one or more browser instances from a dev service project
   - stop that project
-  - all Techne-managed instances tied to that project terminate
+  - all Relay-managed instances tied to that project terminate
   - unrelated tracked browser instances stay alive
 
 ## Risks To Avoid
@@ -222,11 +222,11 @@
 
 ## Implementation Notes
 
-- The current ADB input surface in [ADBDeployView.swift](/Users/dylanwang/Repo/Apps.Private/Techne/Techne/Views/ADBDeployView.swift:90) is a custom button shell and should be replaced by the shared field surface.
-- The current mini app terminal surface in [ProjectCard.swift](/Users/dylanwang/Repo/Apps.Private/Techne/Techne/Views/ProjectCard.swift:342) is the visual reference for the new shared terminal panel.
-- The current add-project path field in [AddProjectSheet.swift](/Users/dylanwang/Repo/Apps.Private/Techne/Techne/Views/AddProjectSheet.swift:70) is the visual reference for the shared path field.
-- The current dev server stop path in [ProjectService.swift](/Users/dylanwang/Repo/Apps.Private/Techne/Techne/Services/ProjectService.swift:282) does not coordinate browser shutdown and is the required integration point.
-- The current browser close logic in [ChromeDetectionService.swift](/Users/dylanwang/Repo/Apps.Private/Techne/Techne/Services/ChromeDetectionService.swift:57) is UI-driven and should not remain the only browser termination entry point.
+- The current ADB input surface in [ADBDeployView.swift](/Users/dylanwang/Repo/Apps.Private/Relay/Relay/Views/ADBDeployView.swift:90) is a custom button shell and should be replaced by the shared field surface.
+- The current mini app terminal surface in [ProjectCard.swift](/Users/dylanwang/Repo/Apps.Private/Relay/Relay/Views/ProjectCard.swift:342) is the visual reference for the new shared terminal panel.
+- The current add-project path field in [AddProjectSheet.swift](/Users/dylanwang/Repo/Apps.Private/Relay/Relay/Views/AddProjectSheet.swift:70) is the visual reference for the shared path field.
+- The current dev server stop path in [ProjectService.swift](/Users/dylanwang/Repo/Apps.Private/Relay/Relay/Services/ProjectService.swift:282) does not coordinate browser shutdown and is the required integration point.
+- The current browser close logic in [ChromeDetectionService.swift](/Users/dylanwang/Repo/Apps.Private/Relay/Relay/Services/ChromeDetectionService.swift:57) is UI-driven and should not remain the only browser termination entry point.
 
 ## Outcome
 

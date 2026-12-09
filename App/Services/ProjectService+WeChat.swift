@@ -23,7 +23,7 @@ extension ProjectService {
         projects[index].isRunning = false
         guard isShuttingDown == false else {
             projects[index].transitionState = .idle
-            return .failure(.processStartFailed(AppLocalized("退出 Techne")))
+            return .failure(.processStartFailed(AppLocalized("退出 Relay")))
         }
         if wasRunning {
             appendSystemTerminalMessage(AppLocalized("terminal.project.restarting"), for: project.id)

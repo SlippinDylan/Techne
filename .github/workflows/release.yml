@@ -143,11 +143,11 @@ jobs:
             echo
             echo '## 安装'
             echo
-            echo '1. 打开 DMG，将 `Techne.app` 拖到 `Applications`。'
+            echo '1. 打开 DMG，将 `Relay.app` 拖到 `Applications`。'
             echo '2. 移除下载隔离属性：'
             echo
             echo '   ```bash'
-            echo '   sudo xattr -rd com.apple.quarantine /Applications/Techne.app'
+            echo '   sudo xattr -rd com.apple.quarantine /Applications/Relay.app'
             echo '   ```'
             echo
             echo '> 此版本使用 Apple Development 签名，未经 Apple 公证。'
@@ -164,7 +164,7 @@ jobs:
           : "${CERTIFICATES_PASSWORD:?Missing CERTIFICATES_PASSWORD secret}"
 
           certificate_path="$RUNNER_TEMP/apple-development.p12"
-          signing_keychain_path="$RUNNER_TEMP/techne-signing.keychain-db"
+          signing_keychain_path="$RUNNER_TEMP/relay-signing.keychain-db"
           keychain_password="$(openssl rand -hex 24)"
           umask 077
 
@@ -214,8 +214,8 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild build \
-            -project Techne.xcodeproj \
-            -scheme Techne \
+            -project Relay.xcodeproj \
+            -scheme Relay \
             -configuration Release \
             -destination 'generic/platform=macOS' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
@@ -223,27 +223,27 @@ jobs:
             ONLY_ACTIVE_ARCH=NO \
             MARKETING_VERSION="$MARKETING_VERSION" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            TECHNE_UPDATE_CHANNEL="$CHANNEL" \
+            RELAY_UPDATE_CHANNEL="$CHANNEL" \
             CODE_SIGNING_ALLOWED=YES \
             CODE_SIGNING_REQUIRED=YES \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="$SIGNING_IDENTITY" \
             DEVELOPMENT_TEAM="$SIGNING_TEAM_ID" \
             PROVISIONING_PROFILE_SPECIFIER='' \
-            OTHER_CODE_SIGN_FLAGS="--keychain $RUNNER_TEMP/techne-signing.keychain-db"
+            OTHER_CODE_SIGN_FLAGS="--keychain $RUNNER_TEMP/relay-signing.keychain-db"
 
       - name: Verify signed app
         run: |
-          app="$RUNNER_TEMP/DerivedData/Build/Products/Release/Techne.app"
-          binary="$app/Contents/MacOS/Techne"
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Release/Relay.app"
+          binary="$app/Contents/MacOS/Relay"
           test -x "$binary"
           test "$(lipo -archs "$binary")" = 'arm64'
           test "$(vtool -show-build "$binary" | grep -c 'minos 26.0')" -eq 1
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$MARKETING_VERSION"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = '${{ github.run_number }}'
           test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")" = '26.0'
-          test "$(/usr/libexec/PlistBuddy -c 'Print :TechneUpdateChannel' "$app/Contents/Info.plist")" = "$CHANNEL"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$app/Contents/Info.plist")" = 'https://slippindylan.github.io/homebrew-tap/techne/appcast.xml'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :RelayUpdateChannel' "$app/Contents/Info.plist")" = "$CHANNEL"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$app/Contents/Info.plist")" = 'https://slippindylan.github.io/homebrew-tap/relay/appcast.xml'
           test "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$app/Contents/Info.plist")" = 'TLw+HvAZdTlZUmR3IRYPf+GNOZ1F5yH1repc6UCkrEA='
           test -d "$app/Contents/Frameworks/Sparkle.framework"
           for language in en zh-Hans zh-Hant; do
@@ -263,7 +263,7 @@ jobs:
           SIGNING_IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
           set -euo pipefail
-          app="$RUNNER_TEMP/DerivedData/Build/Products/Release/Techne.app"
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Release/Relay.app"
           sparkle="$app/Contents/Frameworks/Sparkle.framework"
           sparkle_version="$sparkle/Versions/B"
           test -d "$sparkle_version"
@@ -278,7 +278,7 @@ jobs:
             codesign --display --entitlements :- "$component" > "$entitlements_before"
             codesign --force --sign "$SIGNING_IDENTITY" \
               --preserve-metadata=identifier,entitlements,flags,runtime \
-              --keychain "$RUNNER_TEMP/techne-signing.keychain-db" \
+              --keychain "$RUNNER_TEMP/relay-signing.keychain-db" \
               "$component"
             codesign --display --verbose=4 "$component" 2> "$metadata_after"
             codesign --display --entitlements :- "$component" > "$entitlements_after"
@@ -302,7 +302,7 @@ jobs:
           SIGNING_TEAM_ID: ${{ steps.signing.outputs.team_id }}
         run: |
           set -euo pipefail
-          app="$RUNNER_TEMP/DerivedData/Build/Products/Release/Techne.app"
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Release/Relay.app"
           for component in \
             "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Downloader.xpc" \
             "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Installer.xpc" \
@@ -317,21 +317,21 @@ jobs:
 
       - name: Package drag-to-install DMG
         run: |
-          app="$RUNNER_TEMP/DerivedData/Build/Products/Release/Techne.app"
-          Scripts/create-dmg.sh "$app" "$RUNNER_TEMP/$DMG_NAME" "Techne $VERSION"
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Release/Relay.app"
+          Scripts/create-dmg.sh "$app" "$RUNNER_TEMP/$DMG_NAME" "Relay $VERSION"
 
       - name: Verify DMG
         run: |
-          mount_point="$RUNNER_TEMP/TechneDMG"
+          mount_point="$RUNNER_TEMP/RelayDMG"
           dmg_path="$RUNNER_TEMP/$DMG_NAME"
           mkdir -p "$mount_point"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount_point" "$dmg_path"
           cleanup_mount() { hdiutil detach "$mount_point" >/dev/null; }
           trap cleanup_mount EXIT
-          test -d "$mount_point/Techne.app"
+          test -d "$mount_point/Relay.app"
           test "$(readlink "$mount_point/Applications")" = '/Applications'
-          test "$(lipo -archs "$mount_point/Techne.app/Contents/MacOS/Techne")" = 'arm64'
-          codesign --verify --strict --all-architectures "$mount_point/Techne.app"
+          test "$(lipo -archs "$mount_point/Relay.app/Contents/MacOS/Relay")" = 'arm64'
+          codesign --verify --strict --all-architectures "$mount_point/Relay.app"
           cleanup_mount
           trap - EXIT
 
@@ -450,7 +450,7 @@ jobs:
       - name: Remove signing keychain
         if: always()
         run: |
-          signing_keychain_path="$RUNNER_TEMP/techne-signing.keychain-db"
+          signing_keychain_path="$RUNNER_TEMP/relay-signing.keychain-db"
           if [[ -f "$signing_keychain_path" ]]; then
             security delete-keychain "$signing_keychain_path" || true
           fi

@@ -1,10 +1,10 @@
-# Techne 架构
+# Relay 架构
 
-本文记录 Techne 当前的系统边界和长期约束。具体类型和调用关系以源码为准；尚未完成或已经结束的方案保留在 `docs/superpowers/`，不作为当前架构依据。
+本文记录 Relay 当前的系统边界和长期约束。具体类型和调用关系以源码为准；尚未完成或已经结束的方案保留在 `docs/superpowers/`，不作为当前架构依据。
 
 ## 系统定位
 
-Techne 是单一 GUI 的原生 macOS 应用，没有常驻服务端或辅助守护进程。界面使用 SwiftUI，终端文本视图、进程检查等少数能力通过 AppKit 或系统工具完成。应用会按用户操作启动 Shell、微信开发者工具 CLI、ADB 和浏览器等外部进程，但不内置这些工具。
+Relay 是单一 GUI 的原生 macOS 应用，没有常驻服务端或辅助守护进程。界面使用 SwiftUI，终端文本视图、进程检查等少数能力通过 AppKit 或系统工具完成。应用会按用户操作启动 Shell、微信开发者工具 CLI、ADB 和浏览器等外部进程，但不内置这些工具。
 
 应用管理的是用户明确选择的本地资源：项目目录、项目命令、开发进程、浏览器实例、APK 和连接中的 Android 设备。自动检测用于补充状态，不改变资源所有权。
 
@@ -12,7 +12,7 @@ Techne 是单一 GUI 的原生 macOS 应用，没有常驻服务端或辅助守�
 
 ```text
 App/
-├── TechneApp.swift        Scene、应用级依赖、系统命令
+├── RelayApp.swift        Scene、应用级依赖、系统命令
 ├── AppDelegate.swift      启动方式和应用生命周期
 ├── ContentView.swift      主窗口导航和页面组合
 ├── Models/                领域数据、持久化模型、纯规则
@@ -21,10 +21,10 @@ App/
 ├── Config/                应用内常量
 └── Utils/                 无状态通用工具
 
-Tests/TechneTests/         与上述职责对应的回归测试
+Tests/RelayTests/         与上述职责对应的回归测试
 ```
 
-`TechneApp` 创建长期存活的 `ProjectService`、`CommandConfigService`、`ApplicationUpdateController`、主窗口导航协调器以及开发服务和浏览器实例检测服务。检测服务在应用生命周期内监听进程启停和浏览器打开通知。视图通过初始化参数或 environment 使用这些实例，不在页面切换时重新创建业务状态。
+`RelayApp` 创建长期存活的 `ProjectService`、`CommandConfigService`、`ApplicationUpdateController`、主窗口导航协调器以及开发服务和浏览器实例检测服务。检测服务在应用生命周期内监听进程启停和浏览器打开通知。视图通过初始化参数或 environment 使用这些实例，不在页面切换时重新创建业务状态。
 
 `ProjectService.swift` 保留项目增删、持久化和导入协调。状态刷新与 Git 监听、分支操作、启停调度、Shell 执行回调和原生小程序分别维护在对应的 `ProjectService+` 扩展中。快照构造通过 `ProjectCommandSnapshotResolver` 进入，清单分析由 `PackageManifestAnalyzer` 负责，旧记录的补全由 `ProjectPersistenceMigration` 负责。
 
@@ -40,7 +40,7 @@ Tests/TechneTests/         与上述职责对应的回归测试
 
 ## 语言与区域设置
 
-Techne 提供英文、简体中文和繁体中文界面。默认跟随 macOS；用户也可以在设置的“通用”区域指定应用语言。指定语言只写入 Techne 自身的 `UserDefaults` 与应用域 `AppleLanguages`，切回跟随系统时删除该覆盖，不修改系统全局语言。
+Relay 提供英文、简体中文和繁体中文界面。默认跟随 macOS；用户也可以在设置的“通用”区域指定应用语言。指定语言只写入 Relay 自身的 `UserDefaults` 与应用域 `AppleLanguages`，切回跟随系统时删除该覆盖，不修改系统全局语言。
 
 语言变化在完整重启后生效，保证 SwiftUI、AppKit、菜单栏和系统命令使用同一语言。界面语言不改变数字、日期和文件大小所使用的系统区域设置，也不翻译 Shell、Git、ADB、包管理器及微信开发者工具的原始输出。
 
@@ -53,7 +53,7 @@ Techne 提供英文、简体中文和繁体中文界面。默认跟随 macOS；�
 `ProjectService` 负责加载、保存和迁移项目，协调刷新、启动、停止、分支切换与导入。`CommandConfigService` 管理用户定义的命令配置。通用 `PersistenceService` 将 Codable 数据原子写入：
 
 ```text
-~/Library/Application Support/studio.slippindylan.Techne/
+~/Library/Application Support/studio.slippindylan.Relay/
 ├── projects.json
 └── commandconfigs.json
 ```
@@ -84,9 +84,9 @@ Shell 项目的依赖准备与启动分开处理：
 
 ## 进程和服务检测
 
-Techne 在运行项目命令前验证独立进程组，安装和启动阶段共用该组。停止时逐个核对该组成员的工作目录，只向归属目标项目的 PID 发送信号并等待它们退出，即使 shell 已先退出也会核对组内后代。随后再按目录和启动命令检查发现的残留进程。进程按工作目录归属到最深的已管理项目，并通过该项目启动命令识别开发服务组。组内存在其他归属或无法确认归属的成员时，仅向已确认属于目标项目的 PID 发送信号。项目目录只限定搜索范围，不能单独证明进程归 Techne 管理。应用启动和全局刷新只获取一次系统进程快照，并通过相同规则恢复 Shell 项目的运行状态；不得为每个项目重复执行全系统扫描。
+Relay 在运行项目命令前验证独立进程组，安装和启动阶段共用该组。停止时逐个核对该组成员的工作目录，只向归属目标项目的 PID 发送信号并等待它们退出，即使 shell 已先退出也会核对组内后代。随后再按目录和启动命令检查发现的残留进程。进程按工作目录归属到最深的已管理项目，并通过该项目启动命令识别开发服务组。组内存在其他归属或无法确认归属的成员时，仅向已确认属于目标项目的 PID 发送信号。项目目录只限定搜索范围，不能单独证明进程归 Relay 管理。应用启动和全局刷新只获取一次系统进程快照，并通过相同规则恢复 Shell 项目的运行状态；不得为每个项目重复执行全系统扫描。
 
-项目的启动与重新启动共享 replace-and-start 语义：先确认该项目受管的旧开发服务进程组全部停止，停止失败时禁止新启动。原生微信小程序不参与系统进程推断；用户明确停止或重新启动项目时通过微信开发者工具 CLI 执行 close 或 close/open，退出 Techne 不关闭微信开发者工具或其中已打开的项目。
+项目的启动与重新启动共享 replace-and-start 语义：先确认该项目受管的旧开发服务进程组全部停止，停止失败时禁止新启动。原生微信小程序不参与系统进程推断；用户明确停止或重新启动项目时通过微信开发者工具 CLI 执行 close 或 close/open，退出 Relay 不关闭微信开发者工具或其中已打开的项目。
 
 缓存 PID 和项目工作目录都只是提示，不能单独作为终止进程的充分依据。对发现的服务，停止范围限定在目标项目及其启动命令；对本次受管执行，启动时验证的独立进程组提供归属依据。
 
@@ -97,12 +97,12 @@ Techne 在运行项目命令前验证独立进程组，安装和启动阶段共�
 Safari 使用系统打开 URL。Chromium 系浏览器由 `BrowserLaunchService` 启动独立实例，每个实例拥有单独的 profile 目录和可用的远程调试端口。跟踪信息和 profile 位于：
 
 ```text
-~/Library/Application Support/studio.slippindylan.Techne/browsers/
+~/Library/Application Support/studio.slippindylan.Relay/browsers/
 ```
 
-首次启动且无运行中旧实例时，若存在旧版 `~/.techne-browsers/` 且新目录尚未创建，会自动整目录迁移至新路径。
+首次启动且无运行中旧实例时，若存在旧版 `~/.relay-browsers/` 且新目录尚未创建，会自动整目录迁移至新路径。
 
-项目停止和重启不关闭这些实例。用户关闭实例时，Techne 核对存活进程的独立 profile 启动参数和记录中的浏览器标识，再请求对应的应用实例退出。发现 PID 已被其他进程占用时，仅移除失效跟踪记录并提示用户。
+项目停止和重启不关闭这些实例。用户关闭实例时，Relay 核对存活进程的独立 profile 启动参数和记录中的浏览器标识，再请求对应的应用实例退出。发现 PID 已被其他进程占用时，仅移除失效跟踪记录并提示用户。
 
 ## Android 部署
 
@@ -110,7 +110,7 @@ Safari 使用系统打开 URL。Chromium 系浏览器由 `BrowserLaunchService` 
 
 ## 日志、备份与更新
 
-`LogService` 是主 actor 上的共享日志源，默认按可配置的最低日志等级记录（`UserDefaults` 键 `logging.minimumLevel`），内存最多保留 500 条最近记录，并将格式化文本追加写入 `~/Library/Logs/Techne/techne.log`（单文件上限 10 MB，超出后原子保留最新一半并在换行边界对齐）。追加日志后等待 0.5 秒由串行队列落盘；清空、打开或导出前先同步冲刷待写日志。终端流输出与操作日志职责不同：终端展示项目进程连续文本，操作日志直接写入系统标准 `~/Library/Logs/Techne/` 目录，可在设置「通用 → 日志」中配置等级、以系统默认应用打开、导出或清空。
+`LogService` 是主 actor 上的共享日志源，默认按可配置的最低日志等级记录（`UserDefaults` 键 `logging.minimumLevel`），内存最多保留 500 条最近记录，并将格式化文本追加写入 `~/Library/Logs/Relay/relay.log`（单文件上限 10 MB，超出后原子保留最新一半并在换行边界对齐）。追加日志后等待 0.5 秒由串行队列落盘；清空、打开或导出前先同步冲刷待写日志。终端流输出与操作日志职责不同：终端展示项目进程连续文本，操作日志直接写入系统标准 `~/Library/Logs/Relay/` 目录，可在设置「通用 → 日志」中配置等级、以系统默认应用打开、导出或清空。
 
 每个项目的运行时状态持有独立的 `ProjectTerminalBufferStore`。输出追加只通知订阅该缓冲区的视图，不改写项目数组。终端在首次有效布局后跟随末尾，向上滚动后保留阅读位置。
 

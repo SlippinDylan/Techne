@@ -1,10 +1,10 @@
-# Techne Agent 指南
+# Relay Agent 指南
 
 本文件是仓库导航和工作契约，不是完整手册。只读取与当前任务相关的链接；更具体、稳定的信息写入对应文档，不在这里重复维护。
 
 ## 项目概述
 
-Techne 是面向 macOS 26 及以上版本的原生开发工具，使用 Swift、SwiftUI 和少量 AppKit bridge。它管理用户明确添加的本地项目、开发进程、Git 状态、浏览器实例、微信小程序和 Android APK 部署。
+Relay 是面向 macOS 26 及以上版本的原生开发工具，使用 Swift、SwiftUI 和少量 AppKit bridge。它管理用户明确添加的本地项目、开发进程、Git 状态、浏览器实例、微信小程序和 Android APK 部署。
 
 产品行为以 [README.md](README.md) 为入口，当前架构见 [docs/architecture.md](docs/architecture.md)，开发与验证命令见 [docs/development.md](docs/development.md)。
 
@@ -17,12 +17,12 @@ Techne 是面向 macOS 26 及以上版本的原生开发工具，使用 Swift、
 
 ## 仓库地图
 
-- `App/TechneApp.swift`：Scene 组合、长期存活的应用级依赖和系统命令。
+- `App/RelayApp.swift`：Scene 组合、长期存活的应用级依赖和系统命令。
 - `App/ContentView.swift`：主窗口导航和页面组合。
 - `App/Models/`：持久化模型、领域值类型和纯解析规则。
 - `App/Services/`：项目、进程、Git、浏览器、微信开发者工具、ADB、备份和更新等能力。
 - `App/Views/`：SwiftUI 页面及共享视图组件。
-- `Tests/TechneTests/`：按 App、Models、Services、Startup、Views 等职责组织的测试。
+- `Tests/RelayTests/`：按 App、Models、Services、Startup、Views 等职责组织的测试。
 - `Config/Release/manifest.json`：发布版本和发布开关的唯一配置入口。
 - `.github/`、`Scripts/`：CI、发布、DMG 打包和分发元数据。
 - `docs/superpowers/`：历史设计与实施记录，只用于理解背景，不代表当前实现。
@@ -55,8 +55,8 @@ Techne 是面向 macOS 26 及以上版本的原生开发工具，使用 Swift、
 优先使用可用的 Xcode 项目工具执行 macOS 构建和测试；不可用时使用下面的等价命令。详细参数见 [docs/development.md](docs/development.md)。
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS,arch=arm64'
-xcodebuild build -project Techne.xcodeproj -scheme Techne -configuration Debug -destination 'platform=macOS,arch=arm64'
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS,arch=arm64'
+xcodebuild build -project Relay.xcodeproj -scheme Relay -configuration Debug -destination 'platform=macOS,arch=arm64'
 node .github/scripts/release-manifest.mjs validate
 node .github/scripts/sync-version.mjs --check
 node .github/scripts/validate-localizations.mjs

@@ -1,6 +1,6 @@
 //
 //  ApplicationLanguage.swift
-//  Techne
+//  Relay
 //
 
 import Foundation

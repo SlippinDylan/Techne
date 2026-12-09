@@ -46,7 +46,7 @@ function repositoryName(event) {
 }
 
 function productName(event) {
-  return repositoryName(event).split('/').at(-1) || 'Techne';
+  return repositoryName(event).split('/').at(-1) || 'Relay';
 }
 
 function actorName(event) {
@@ -343,7 +343,7 @@ export function buildDiscordPayload(notification) {
     .join('\n\n');
 
   return {
-    username: 'Techne',
+    username: 'Relay',
     allowed_mentions: { parse: [] },
     embeds: [{
       title: escapeDiscordMarkdown(truncate(notification.title, MAX_TITLE_LENGTH)),

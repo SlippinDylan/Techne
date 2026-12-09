@@ -1,6 +1,6 @@
 //
 //  AboutView.swift
-//  Techne
+//  Relay
 //
 //  关于页面
 //
@@ -32,7 +32,7 @@ struct AboutView: View {
                     .shadow(radius: 10)
 
                 VStack(spacing: AppConfig.UI.mediumSpacing) {
-                    Text("Techne")
+                    Text("Relay")
                         .font(.system(size: 32, weight: .bold))
 
                     Text(AppLocalizedFormat("版本 %@", appVersion))

@@ -1,6 +1,6 @@
 //
 //  EmptyStateHeroView.swift
-//  Techne
+//  Relay
 //
 //  Created by SlippinDylan on 2026/12/09.
 //

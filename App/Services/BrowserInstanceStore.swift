@@ -12,7 +12,7 @@ struct BrowserInstanceStore: Sendable {
     nonisolated static func defaultRootDirectoryURL(
         fileManager: FileManager = .default,
         bundleIdentifier: String? = Bundle.main.bundleIdentifier,
-        fallbackBundleIdentifier: String = "studio.slippindylan.Techne"
+        fallbackBundleIdentifier: String = "studio.slippindylan.Relay"
     ) -> URL {
         PersistenceRoot.applicationSupport(
             fileManager: fileManager,
@@ -24,7 +24,7 @@ struct BrowserInstanceStore: Sendable {
     }
 
     nonisolated static func legacyRootDirectoryURL(fileManager: FileManager = .default) -> URL {
-        fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".techne-browsers", isDirectory: true)
+        fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".relay-browsers", isDirectory: true)
     }
 
     nonisolated init() {

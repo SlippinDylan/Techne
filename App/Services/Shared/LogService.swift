@@ -1,6 +1,6 @@
 //
 //  LogService.swift
-//  Techne
+//  Relay
 //
 //  Created by SlippinDylan on 2025/12/15.
 //
@@ -117,11 +117,11 @@ final class LogService {
 
     nonisolated static func defaultLogDirectoryURL(fileManager: FileManager = .default) -> URL {
         fileManager.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/Techne", isDirectory: true)
+            .appendingPathComponent("Library/Logs/Relay", isDirectory: true)
     }
 
     nonisolated static func defaultLogFileURL(fileManager: FileManager = .default) -> URL {
-        defaultLogDirectoryURL(fileManager: fileManager).appendingPathComponent("techne.log")
+        defaultLogDirectoryURL(fileManager: fileManager).appendingPathComponent("relay.log")
     }
 
     enum WriteOperation: Sendable {
@@ -145,7 +145,7 @@ final class LogService {
     private let maxLogCount = 500
     private let userDefaults: UserDefaults
     private let writeLog: WriteLog
-    private let writer = DispatchQueue(label: "Techne.LogPersistence", qos: .utility)
+    private let writer = DispatchQueue(label: "Relay.LogPersistence", qos: .utility)
     @ObservationIgnored private var pendingLines: [String] = []
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored private var revision = 0

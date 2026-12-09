@@ -1,6 +1,6 @@
 //
 //  ApplicationRelaunchController.swift
-//  Techne
+//  Relay
 //
 
 import AppKit

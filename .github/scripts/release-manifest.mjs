@@ -173,7 +173,7 @@ async function main() {
       channel: manifest.version.channel,
       tag: `v${manifest.version.value}`,
       prerelease: manifest.version.prerelease,
-      dmg_name: `Techne-${manifest.version.value}.dmg`,
+      dmg_name: `Relay-${manifest.version.value}.dmg`,
     });
     return;
   }

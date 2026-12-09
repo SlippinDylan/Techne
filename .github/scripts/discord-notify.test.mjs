@@ -10,7 +10,7 @@ import {
   truncate,
 } from './discord-notify.mjs';
 
-const repository = { full_name: 'owner/Techne' };
+const repository = { full_name: 'owner/Relay' };
 const sender = { login: 'developer' };
 
 test('normalizes text and escapes Discord Markdown', () => {
@@ -33,13 +33,13 @@ test('builds a single embed with a primary URL, action links, colors, and disabl
   const payload = buildDiscordPayload(notification);
   const embed = payload.embeds[0];
 
-  assert.equal(payload.username, 'Techne');
+  assert.equal(payload.username, 'Relay');
   assert.deepEqual(payload.allowed_mentions, { parse: [] });
   assert.equal(payload.embeds.length, 1);
   assert.equal(embed.color, 0x5865F2);
-  assert.equal(embed.url, `https://github.com/owner/Techne/commit/${sha}`);
+  assert.equal(embed.url, `https://github.com/owner/Relay/commit/${sha}`);
   assert.ok(embed.description.includes('\\*release\\* \\[notes\\]\\(https://example.test\\)'));
-  assert.match(embed.description, /\[查看提交\]\(https:\/\/github\.com\/owner\/Techne\/commit\//);
+  assert.match(embed.description, /\[查看提交\]\(https:\/\/github\.com\/owner\/Relay\/commit\//);
 });
 
 test('normalizes every configured collaboration event', () => {
@@ -48,31 +48,31 @@ test('normalizes every configured collaboration event', () => {
       repository,
       sender,
       action: 'opened',
-      pull_request: { number: 1, title: 'PR', html_url: 'https://github.com/owner/Techne/pull/1' },
+      pull_request: { number: 1, title: 'PR', html_url: 'https://github.com/owner/Relay/pull/1' },
     }],
     ['issues', {
       repository,
       sender,
       action: 'opened',
-      issue: { number: 2, title: 'Issue', html_url: 'https://github.com/owner/Techne/issues/2' },
+      issue: { number: 2, title: 'Issue', html_url: 'https://github.com/owner/Relay/issues/2' },
     }],
     ['issue_comment', {
       repository,
       sender,
       issue: { number: 2, title: 'Issue' },
-      comment: { body: 'Comment', html_url: 'https://github.com/owner/Techne/issues/2#issuecomment-1' },
+      comment: { body: 'Comment', html_url: 'https://github.com/owner/Relay/issues/2#issuecomment-1' },
     }],
     ['pull_request_review', {
       repository,
       sender,
-      pull_request: { number: 3, title: 'PR', html_url: 'https://github.com/owner/Techne/pull/3' },
+      pull_request: { number: 3, title: 'PR', html_url: 'https://github.com/owner/Relay/pull/3' },
       review: { state: 'approved' },
     }],
   ];
 
   for (const [eventName, event] of cases) {
     const notification = buildNotification(eventName, event);
-    assert.match(notification.title, /^Techne /);
+    assert.match(notification.title, /^Relay /);
     assert.ok(notification.button.url);
   }
 
@@ -83,7 +83,7 @@ test('normalizes every configured collaboration event', () => {
     comment: { body: '**unsafe**', html_url: 'https://example.com/steal' },
   });
   const payload = buildDiscordPayload(untrusted);
-  assert.equal(payload.embeds[0].url, 'https://github.com/owner/Techne');
+  assert.equal(payload.embeds[0].url, 'https://github.com/owner/Relay');
   assert.match(payload.embeds[0].description, /\\<@everyone\\>/);
 });
 
@@ -99,24 +99,24 @@ test('keeps event filters and result colors', () => {
   const review = buildNotification('pull_request_review', {
     repository,
     sender,
-    pull_request: { number: 3, title: 'PR', html_url: 'https://github.com/owner/Techne/pull/3' },
+    pull_request: { number: 3, title: 'PR', html_url: 'https://github.com/owner/Relay/pull/3' },
     review: { state: 'changes_requested' },
   });
   assert.equal(buildDiscordPayload(review).embeds[0].color, 0xED4245);
 });
 
-test('builds release and packaging notifications with Techne fields', () => {
+test('builds release and packaging notifications with Relay fields', () => {
   const release = buildNotification('release', {
     repository,
     sender,
     release: {
       tag_name: 'v0.1.0-beta.1',
       prerelease: true,
-      html_url: 'https://github.com/owner/Techne/releases/tag/v0.1.0-beta.1',
+      html_url: 'https://github.com/owner/Relay/releases/tag/v0.1.0-beta.1',
       body: '- Added automation.',
       assets: [{
-        name: 'Techne-0.1.0-beta.1.dmg',
-        browser_download_url: 'https://github.com/owner/Techne/releases/download/v0.1.0-beta.1/Techne-0.1.0-beta.1.dmg',
+        name: 'Relay-0.1.0-beta.1.dmg',
+        browser_download_url: 'https://github.com/owner/Relay/releases/download/v0.1.0-beta.1/Relay-0.1.0-beta.1.dmg',
       }],
     },
   });
@@ -133,16 +133,16 @@ test('builds release and packaging notifications with Techne fields', () => {
     client_payload: {
       version: '0.1.0-beta.1',
       prerelease: true,
-      dmg_name: 'Techne-0.1.0-beta.1.dmg',
+      dmg_name: 'Relay-0.1.0-beta.1.dmg',
       sha: 'a'.repeat(40),
-      run_url: 'https://github.com/owner/Techne/actions/runs/12',
+      run_url: 'https://github.com/owner/Relay/actions/runs/12',
     },
   });
-  assert.equal(started.title, 'Techne 0.1.0-beta.1 开始打包');
+  assert.equal(started.title, 'Relay 0.1.0-beta.1 开始打包');
   assert.equal(buildDiscordPayload(started).embeds[0].color, 0x5865F2);
 });
 
-test('builds a release-published dispatch with Techne fields', () => {
+test('builds a release-published dispatch with Relay fields', () => {
   const notification = buildNotification('repository_dispatch', {
     repository,
     sender,
@@ -150,14 +150,14 @@ test('builds a release-published dispatch with Techne fields', () => {
     client_payload: {
       version: '0.1.0-beta.1',
       prerelease: true,
-      dmg_name: 'Techne-0.1.0-beta.1.dmg',
+      dmg_name: 'Relay-0.1.0-beta.1.dmg',
       changelog: '- Added automation.',
-      release_url: 'https://github.com/owner/Techne/releases/tag/v0.1.0-beta.1',
-      download_url: 'https://github.com/owner/Techne/releases/download/v0.1.0-beta.1/Techne-0.1.0-beta.1.dmg',
+      release_url: 'https://github.com/owner/Relay/releases/tag/v0.1.0-beta.1',
+      download_url: 'https://github.com/owner/Relay/releases/download/v0.1.0-beta.1/Relay-0.1.0-beta.1.dmg',
     },
   });
   const payload = buildDiscordPayload(notification);
-  assert.equal(notification.title, 'Techne 0.1.0-beta.1 发布成功');
+  assert.equal(notification.title, 'Relay 0.1.0-beta.1 发布成功');
   assert.equal(notification.color, 'green');
   assert.ok(notification.details.includes('签名：Apple Development（未公证）'));
   assert.match(payload.embeds[0].description, /\[下载 DMG\]/);

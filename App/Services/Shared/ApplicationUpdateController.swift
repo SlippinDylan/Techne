@@ -8,10 +8,10 @@ final class ApplicationUpdateController: NSObject, SPUUpdaterDelegate {
 
     init(
         updaterEnabled: Bool = (Bundle.main.object(
-            forInfoDictionaryKey: "TechneUpdaterEnabled"
+            forInfoDictionaryKey: "RelayUpdaterEnabled"
         ) as? String)?.localizedCaseInsensitiveCompare("YES") == .orderedSame,
         updateChannel: String = Bundle.main.object(
-            forInfoDictionaryKey: "TechneUpdateChannel"
+            forInfoDictionaryKey: "RelayUpdateChannel"
         ) as? String ?? "stable"
     ) {
         allowedUpdateChannels = Self.allowedChannels(for: updateChannel)
@@ -43,7 +43,7 @@ final class ApplicationUpdateController: NSObject, SPUUpdaterDelegate {
         case "stable": []
         case "beta": ["beta"]
         case "alpha": ["alpha", "beta"]
-        default: preconditionFailure("Unsupported Techne update channel: \(updateChannel)")
+        default: preconditionFailure("Unsupported Relay update channel: \(updateChannel)")
         }
     }
 }

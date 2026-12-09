@@ -13,17 +13,17 @@
 ### Task 1: Extract a single dev-server ownership matcher with deterministic nested-path rules
 
 **Files:**
-- Create: `Techne/Models/DevServerProjectMatcher.swift`
-- Test: `TechneTests/Models/DevServerProjectMatcherTests.swift`
+- Create: `Relay/Models/DevServerProjectMatcher.swift`
+- Test: `RelayTests/Models/DevServerProjectMatcherTests.swift`
 
 - [ ] **Step 1: Write the failing matcher tests**
 
-Create `TechneTests/Models/DevServerProjectMatcherTests.swift`:
+Create `RelayTests/Models/DevServerProjectMatcherTests.swift`:
 
 ```swift
 import Foundation
 import Testing
-@testable import Techne
+@testable import Relay
 
 struct DevServerProjectMatcherTests {
     @Test
@@ -104,14 +104,14 @@ struct DevServerProjectMatcherTests {
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/DevServerProjectMatcherTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/DevServerProjectMatcherTests
 ```
 
 Expected: FAIL because `DevServerProjectMatcher` does not exist yet.
 
 - [ ] **Step 3: Implement a pure matcher with one normalized ownership rule**
 
-Create `Techne/Models/DevServerProjectMatcher.swift`:
+Create `Relay/Models/DevServerProjectMatcher.swift`:
 
 ```swift
 import Foundation
@@ -163,7 +163,7 @@ Design constraints:
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/DevServerProjectMatcherTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/DevServerProjectMatcherTests
 ```
 
 Expected: PASS for nested child-path ownership, sibling rejection, most-specific managed match, and suppression coverage.
@@ -171,21 +171,21 @@ Expected: PASS for nested child-path ownership, sibling rejection, most-specific
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Techne/Models/DevServerProjectMatcher.swift TechneTests/Models/DevServerProjectMatcherTests.swift
+git add Relay/Models/DevServerProjectMatcher.swift RelayTests/Models/DevServerProjectMatcherTests.swift
 git commit -m "test: codify nested dev server ownership rules"
 ```
 
 ### Task 2: Route project state reconciliation and discovered-server filtering through the shared matcher
 
 **Files:**
-- Modify: `Techne/Services/ProjectService.swift`
-- Modify: `Techne/Views/ProjectListView.swift`
-- Test: `TechneTests/Startup/ProjectServiceStartupRecoveryTests.swift`
-- Modify: `TechneTests/Models/DevServerProjectMatcherTests.swift`
+- Modify: `Relay/Services/ProjectService.swift`
+- Modify: `Relay/Views/ProjectListView.swift`
+- Test: `RelayTests/Startup/ProjectServiceStartupRecoveryTests.swift`
+- Modify: `RelayTests/Models/DevServerProjectMatcherTests.swift`
 
 - [ ] **Step 1: Write the failing reconciliation and filtering tests**
 
-Append these tests to `TechneTests/Startup/ProjectServiceStartupRecoveryTests.swift`:
+Append these tests to `RelayTests/Startup/ProjectServiceStartupRecoveryTests.swift`:
 
 ```swift
     @Test
@@ -223,7 +223,7 @@ Append these tests to `TechneTests/Startup/ProjectServiceStartupRecoveryTests.sw
     }
 ```
 
-Append these tests to `TechneTests/Models/DevServerProjectMatcherTests.swift`:
+Append these tests to `RelayTests/Models/DevServerProjectMatcherTests.swift`:
 
 ```swift
     @Test
@@ -267,14 +267,14 @@ Append these tests to `TechneTests/Models/DevServerProjectMatcherTests.swift`:
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/DevServerProjectMatcherTests -only-testing:TechneTests/ProjectServiceStartupRecoveryTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/DevServerProjectMatcherTests -only-testing:RelayTests/ProjectServiceStartupRecoveryTests
 ```
 
 Expected: FAIL because `ProjectService.reconcileDetectedDevServers(_:)` still only accepts exact path equality, and `ProjectListView` still uses a different path rule.
 
 - [ ] **Step 3: Replace the duplicated path heuristics with the shared matcher**
 
-Update `Techne/Services/ProjectService.swift` inside `reconcileDetectedDevServers(_:)`:
+Update `Relay/Services/ProjectService.swift` inside `reconcileDetectedDevServers(_:)`:
 
 ```swift
     @MainActor
@@ -315,7 +315,7 @@ Update `Techne/Services/ProjectService.swift` inside `reconcileDetectedDevServer
     }
 ```
 
-Update `Techne/Views/ProjectListView.swift`:
+Update `Relay/Views/ProjectListView.swift`:
 
 ```swift
     private var unmanagedDiscoveredServers: [DevServer] {
@@ -383,7 +383,7 @@ Important constraints:
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/DevServerProjectMatcherTests -only-testing:TechneTests/ProjectServiceStartupRecoveryTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/DevServerProjectMatcherTests -only-testing:RelayTests/ProjectServiceStartupRecoveryTests
 ```
 
 Expected: PASS, including the regression that a nested `Portlens/app` server clears `.starting` on the managed `Portlens` root project.
@@ -393,7 +393,7 @@ Expected: PASS, including the regression that a nested `Portlens/app` server cle
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -parallel-testing-enabled NO -only-testing:TechneTests/DevServerProjectMatcherTests -only-testing:TechneTests/ProjectServiceStartupRecoveryTests -only-testing:TechneTests/ProjectSnapshotMigrationTests -only-testing:TechneTests/MainWindowCoordinatorTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -parallel-testing-enabled NO -only-testing:RelayTests/DevServerProjectMatcherTests -only-testing:RelayTests/ProjectServiceStartupRecoveryTests -only-testing:RelayTests/ProjectSnapshotMigrationTests -only-testing:RelayTests/MainWindowCoordinatorTests
 ```
 
 Expected: PASS. Serial execution is acceptable if `ProjectServiceStartupRecoveryTests` remains flaky under parallel execution.
@@ -401,6 +401,6 @@ Expected: PASS. Serial execution is acceptable if `ProjectServiceStartupRecovery
 - [ ] **Step 6: Commit**
 
 ```bash
-git add Techne/Models/DevServerProjectMatcher.swift Techne/Views/ProjectListView.swift Techne/Services/ProjectService.swift TechneTests/Models/DevServerProjectMatcherTests.swift TechneTests/Startup/ProjectServiceStartupRecoveryTests.swift
+git add Relay/Models/DevServerProjectMatcher.swift Relay/Views/ProjectListView.swift Relay/Services/ProjectService.swift RelayTests/Models/DevServerProjectMatcherTests.swift RelayTests/Startup/ProjectServiceStartupRecoveryTests.swift
 git commit -m "fix: align dev server ownership across list and startup state"
 ```

@@ -6,7 +6,7 @@ struct LoggingSettingsSection: View {
     @Environment(LogService.self) private var logService
 
     @State private var exportingLogs = false
-    @State private var logExportDocument = TechneLogDocument()
+    @State private var logExportDocument = RelayLogDocument()
     @State private var confirmingClearLogs = false
     @State private var logAlert: LogAlertContext?
 
@@ -52,7 +52,7 @@ struct LoggingSettingsSection: View {
                         isPresented: $exportingLogs,
                         document: logExportDocument,
                         contentType: .plainText,
-                        defaultFilename: "techne.log"
+                        defaultFilename: "relay.log"
                     ) { result in
                         if case .failure(let error) = result {
                             logAlert = .init(title: AppLocalized("日志导出失败"), message: error.localizedDescription)
@@ -93,7 +93,7 @@ struct LoggingSettingsSection: View {
     }
 
     private var displayLogPath: String {
-        guard let path = logService.logFileURL?.path else { return "~/Library/Logs/Techne/techne.log" }
+        guard let path = logService.logFileURL?.path else { return "~/Library/Logs/Relay/relay.log" }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         if path.hasPrefix(home) {
             return "~" + path.dropFirst(home.count)
@@ -128,7 +128,7 @@ struct LoggingSettingsSection: View {
     private func exportLogs() {
         do {
             let data = try logService.exportLogData()
-            logExportDocument = TechneLogDocument(data: data)
+            logExportDocument = RelayLogDocument(data: data)
             exportingLogs = true
         } catch {
             logAlert = .init(title: AppLocalized("日志导出失败"), message: error.localizedDescription)
@@ -144,7 +144,7 @@ struct LoggingSettingsSection: View {
     }
 }
 
-private struct TechneLogDocument: FileDocument {
+private struct RelayLogDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.plainText] }
 
     var data: Data

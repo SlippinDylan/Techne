@@ -13,8 +13,8 @@
 ### Task 1: Stabilize the shared console viewport
 
 **Files:**
-- Modify: `Techne/Views/Shared/Components/ConsoleTextViewport.swift`
-- Test: `TechneTests/Views/ConsolePanelStyleTests.swift`
+- Modify: `Relay/Views/Shared/Components/ConsoleTextViewport.swift`
+- Test: `RelayTests/Views/ConsolePanelStyleTests.swift`
 
 - [ ] Add failing tests that prove the shared terminal viewport keeps its clip view within the legal bottom range after output updates.
 - [ ] Verify the tests fail against the current auto-scroll implementation.
@@ -24,12 +24,12 @@
 ### Task 2: Stop processes by managed project root instead of one remembered PID
 
 **Files:**
-- Create: `Techne/Services/Shared/ProjectRootProcessMatcher.swift`
-- Modify: `Techne/Services/Shared/ProcessService.swift`
-- Modify: `Techne/Services/Shared/ProcessManager.swift`
-- Modify: `Techne/Services/ProjectService.swift`
-- Test: `TechneTests/Startup/ProjectServiceStartupRecoveryTests.swift`
-- Test: `TechneTests/Services/ProcessServiceProjectScopeTests.swift`
+- Create: `Relay/Services/Shared/ProjectRootProcessMatcher.swift`
+- Modify: `Relay/Services/Shared/ProcessService.swift`
+- Modify: `Relay/Services/Shared/ProcessManager.swift`
+- Modify: `Relay/Services/ProjectService.swift`
+- Test: `RelayTests/Startup/ProjectServiceStartupRecoveryTests.swift`
+- Test: `RelayTests/Services/ProcessServiceProjectScopeTests.swift`
 
 - [ ] Add failing pure tests for project-root process matching and stop-plan resolution, including nested paths and sibling rejection.
 - [ ] Add a failing project-service test proving stop uses project-root matches even when the stored running PID does not represent the final listener.

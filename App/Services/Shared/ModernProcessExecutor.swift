@@ -1,6 +1,6 @@
 //
 //  ModernProcessExecutor.swift
-//  Techne
+//  Relay
 //
 //  Created by SlippinDylan on 2026/03/10.
 //
@@ -32,11 +32,11 @@ final actor ModernProcessExecutor: Sendable {
         let shell = ShellExecutionEnvironment.shellURL()
         // Run the user's shell only after verifying ownership of its process group.
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", #"IFS= read -r ready && exec "$@""#, "techne", shell.path]
+        process.arguments = ["-c", #"IFS= read -r ready && exec "$@""#, "relay", shell.path]
             + ShellExecutionEnvironment.arguments(for: (shell.lastPathComponent == "fish" ? "status job-control none" : "set +m") + "\n" + command)
         process.currentDirectoryURL = directory
         process.standardInput = gate
-        let batcher = StreamBatcher(onOutput: onOutput, queue: DispatchQueue(label: "com.techne.io-batcher"))
+        let batcher = StreamBatcher(onOutput: onOutput, queue: DispatchQueue(label: "com.relay.io-batcher"))
         do {
             let code = try await ProcessUtils.runStreaming(process, terminateOnError: false, onStart: { child in
                 do { try group.register(child.processIdentifier) }

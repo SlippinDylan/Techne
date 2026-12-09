@@ -57,7 +57,7 @@ final class ApplicationQuitCoordinator {
         NSApp.activate()
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = AppLocalized("退出 Techne")
+        alert.messageText = AppLocalized("退出 Relay")
         alert.informativeText = failures
             .map { "\($0.projectName): \($0.message)" }
             .joined(separator: "\n")

@@ -8,9 +8,9 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
 function caskToken(version) {
   switch (version.channel) {
-  case 'stable': return 'techne';
-  case 'beta': return 'techne@beta';
-  case 'alpha': return 'techne@alpha';
+  case 'stable': return 'relay';
+  case 'beta': return 'relay@beta';
+  case 'alpha': return 'relay@alpha';
   default: throw new Error(`Unsupported Homebrew channel: ${version.channel}.`);
   }
 }
@@ -25,16 +25,16 @@ export function renderCask(versionValue, sha256) {
   version "${version.value}"
   sha256 "${sha256}"
 
-  url "https://github.com/SlippinDylan/Techne/releases/download/v#{version}/Techne-#{version}.dmg"
-  name "Techne"
+  url "https://github.com/SlippinDylan/Relay/releases/download/v#{version}/Relay-#{version}.dmg"
+  name "Relay"
   desc "Workspace for local development services and deployments"
-  homepage "https://github.com/SlippinDylan/Techne"
+  homepage "https://github.com/SlippinDylan/Relay"
 
   auto_updates true
   depends_on arch: :arm64
   depends_on macos: :tahoe
 
-  app "Techne.app"
+  app "Relay.app"
 end
 `;
 }

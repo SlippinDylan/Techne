@@ -1,6 +1,6 @@
 //
 //  PersistenceService.swift
-//  Techne
+//  Relay
 //
 //  Created by SlippinDylan on 2025/12/15.
 //
@@ -15,7 +15,7 @@ struct PersistenceRoot: Sendable {
     nonisolated static func applicationSupport(
         fileManager: FileManager = .default,
         bundleIdentifier: String? = Bundle.main.bundleIdentifier,
-        fallbackBundleIdentifier: String = "studio.slippindylan.Techne"
+        fallbackBundleIdentifier: String = "studio.slippindylan.Relay"
     ) -> PersistenceRoot {
         let resolvedBundleIdentifier = bundleIdentifier ?? fallbackBundleIdentifier
         let directoryURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -39,7 +39,7 @@ final class PreviewPersistenceSession {
         sessionID: String = ProcessInfo.processInfo.globallyUniqueString
     ) {
         let directoryURL = fileManager.temporaryDirectory
-            .appendingPathComponent("Techne/Previews", isDirectory: true)
+            .appendingPathComponent("Relay/Previews", isDirectory: true)
             .appendingPathComponent(sessionID, isDirectory: true)
 
         try? fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)

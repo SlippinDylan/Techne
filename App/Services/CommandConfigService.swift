@@ -1,6 +1,6 @@
 //
 //  CommandConfigService.swift
-//  Techne
+//  Relay
 //
 //  Created by SlippinDylan on 2025/12/15.
 //

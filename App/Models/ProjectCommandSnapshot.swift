@@ -1,7 +1,7 @@
 import Foundation
 
 struct ProjectCommandSnapshot: Equatable, Sendable {
-    nonisolated static let managedStopCommand = "由 Techne 自动停止关联进程"
+    nonisolated static let managedStopCommand = "由 Relay 自动停止关联进程"
     nonisolated static let defaultDiscardChangesCommand = "git restore . && git clean -fd"
 
     let startCommand: String

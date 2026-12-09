@@ -1,4 +1,4 @@
-# Techne 开发与验证
+# Relay 开发与验证
 
 本文记录本地开发、测试和发布自动化。用户安装与使用方式见 [README.md](../README.md)，系统边界见 [architecture.md](architecture.md)。
 
@@ -13,7 +13,7 @@ Swift Package Manager 会解析 Sparkle、SwiftGitX 和 libgit2。Node.js、包�
 
 ## 打开项目
 
-在 Xcode 中打开 `Techne.xcodeproj`，选择 `Techne` scheme。命令行构建也使用同一 project 和 scheme。
+在 Xcode 中打开 `Relay.xcodeproj`，选择 `Relay` scheme。命令行构建也使用同一 project 和 scheme。
 
 项目最低部署版本是 macOS 26。不要通过降低 deployment target 规避 API 可用性问题。
 
@@ -23,11 +23,11 @@ Swift Package Manager 会解析 Sparkle、SwiftGitX 和 libgit2。Node.js、包�
 
 ```bash
 xcodebuild test \
-  -project Techne.xcodeproj \
-  -scheme Techne \
+  -project Relay.xcodeproj \
+  -scheme Relay \
   -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath build-local-tests \
-  -only-testing:TechneTests/<SuiteName> \
+  -only-testing:RelayTests/<SuiteName> \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGN_IDENTITY=""
@@ -37,8 +37,8 @@ xcodebuild test \
 
 ```bash
 xcodebuild test \
-  -project Techne.xcodeproj \
-  -scheme Techne \
+  -project Relay.xcodeproj \
+  -scheme Relay \
   -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath build-local-tests \
   CODE_SIGNING_ALLOWED=NO \
@@ -54,8 +54,8 @@ xcodebuild test \
 
 ```bash
 xcodebuild build \
-  -project Techne.xcodeproj \
-  -scheme Techne \
+  -project Relay.xcodeproj \
+  -scheme Relay \
   -configuration Debug \
   -destination 'platform=macOS,arch=arm64' \
   -derivedDataPath build-local-debug \
@@ -68,8 +68,8 @@ xcodebuild build \
 
 ```bash
 xcodebuild build \
-  -project Techne.xcodeproj \
-  -scheme Techne \
+  -project Relay.xcodeproj \
+  -scheme Relay \
   -configuration Release \
   -destination 'generic/platform=macOS' \
   -derivedDataPath build-local-release \
@@ -140,19 +140,19 @@ Release workflow 只处理 `main` 分支上已经通过 CI 的 commit。它构�
 应用状态：
 
 ```text
-~/Library/Application Support/studio.slippindylan.Techne/
+~/Library/Application Support/studio.slippindylan.Relay/
 ```
 
 受管理 Chromium 实例：
 
 ```text
-~/Library/Application Support/studio.slippindylan.Techne/browsers/
+~/Library/Application Support/studio.slippindylan.Relay/browsers/
 ```
 
 应用操作日志：
 
 ```text
-~/Library/Logs/Techne/
+~/Library/Logs/Relay/
 ```
 
 这些目录包含用户数据，不属于普通构建缓存。测试和开发清理不得删除它们。

@@ -243,46 +243,46 @@
         }
       }
     },
-    "Techne": {
+    "Relay": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Techne"
+            "value": "Relay"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Techne"
+            "value": "Relay"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Techne"
+            "value": "Relay"
           }
         }
       }
     },
-    "Techne 将在重新启动后使用所选语言。": {
+    "Relay 将在重新启动后使用所选语言。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Techne will use the selected language after restarting."
+            "value": "Relay will use the selected language after restarting."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Techne 将在重新启动后使用所选语言。"
+            "value": "Relay 将在重新启动后使用所选语言。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Techne 將在重新啟動後使用所選語言。"
+            "value": "Relay 將在重新啟動後使用所選語言。"
           }
         }
       }
@@ -842,19 +842,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "An import needs review. Close Techne and compare the pre-import copy at %@ with %@ and the saved projects. Restore the copy if needed, then move it out of the data folder and reopen Techne."
+            "value": "An import needs review. Close Relay and compare the pre-import copy at %@ with %@ and the saved projects. Restore the copy if needed, then move it out of the data folder and reopen Relay."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "上次导入有待核对。请关闭 Techne，对照导入前副本 %@、当前配置 %@ 和已保存的项目。必要时用副本还原配置，再将副本移出数据目录，重新打开 Techne。"
+            "value": "上次导入有待核对。请关闭 Relay，对照导入前副本 %@、当前配置 %@ 和已保存的项目。必要时用副本还原配置，再将副本移出数据目录，重新打开 Relay。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "上次匯入有待核對。請關閉 Techne，比對匯入前副本 %@、目前設定 %@ 和已儲存的專案。必要時用副本還原設定，再將副本移出資料目錄，重新開啟 Techne。"
+            "value": "上次匯入有待核對。請關閉 Relay，比對匯入前副本 %@、目前設定 %@ 和已儲存的專案。必要時用副本還原設定，再將副本移出資料目錄，重新開啟 Relay。"
           }
         }
       }
@@ -864,19 +864,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Project write failed (%@). Restoring command configurations also failed (%@). Close Techne, move the pre-import copy %@ back to %@, then reopen Techne."
+            "value": "Project write failed (%@). Restoring command configurations also failed (%@). Close Relay, move the pre-import copy %@ back to %@, then reopen Relay."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "项目写入失败（%@），恢复命令配置也失败（%@）。请关闭 Techne，将导入前副本 %@ 移回 %@，然后重新打开 Techne。"
+            "value": "项目写入失败（%@），恢复命令配置也失败（%@）。请关闭 Relay，将导入前副本 %@ 移回 %@，然后重新打开 Relay。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "專案寫入失敗（%@），還原命令設定也失敗（%@）。請關閉 Techne，將匯入前副本 %@ 移回 %@，再重新開啟 Techne。"
+            "value": "專案寫入失敗（%@），還原命令設定也失敗（%@）。請關閉 Relay，將匯入前副本 %@ 移回 %@，再重新開啟 Relay。"
           }
         }
       }
@@ -5215,24 +5215,24 @@
         }
       }
     },
-    "关于 Techne": {
+    "关于 Relay": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "About Techne"
+            "value": "About Relay"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关于 Techne"
+            "value": "关于 Relay"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "關於 Techne"
+            "value": "關於 Relay"
           }
         }
       }
@@ -5259,24 +5259,24 @@
         }
       }
     },
-    "关闭 Techne 窗口": {
+    "关闭 Relay 窗口": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Close Techne Window"
+            "value": "Close Relay Window"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关闭 Techne 窗口"
+            "value": "关闭 Relay 窗口"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "關閉 Techne 視窗"
+            "value": "關閉 Relay 視窗"
           }
         }
       }
@@ -6161,24 +6161,24 @@
         }
       }
     },
-    "应用状态数据存放在 ~/Library/Application Support/studio.slippindylan.Techne/ 目录下。": {
+    "应用状态数据存放在 ~/Library/Application Support/studio.slippindylan.Relay/ 目录下。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Application state data is stored in ~/Library/Application Support/studio.slippindylan.Techne/."
+            "value": "Application state data is stored in ~/Library/Application Support/studio.slippindylan.Relay/."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "应用状态数据存放在 ~/Library/Application Support/studio.slippindylan.Techne/ 目录下。"
+            "value": "应用状态数据存放在 ~/Library/Application Support/studio.slippindylan.Relay/ 目录下。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "應用程式状態資料存放在 ~/Library/Application Support/studio.slippindylan.Techne/ 目錄下。"
+            "value": "應用程式状態資料存放在 ~/Library/Application Support/studio.slippindylan.Relay/ 目錄下。"
           }
         }
       }
@@ -8603,24 +8603,24 @@
         }
       }
     },
-    "退出 Techne": {
+    "退出 Relay": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quit Techne"
+            "value": "Quit Relay"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "退出 Techne"
+            "value": "退出 Relay"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "退出 Techne"
+            "value": "退出 Relay"
           }
         }
       }

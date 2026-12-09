@@ -58,7 +58,7 @@ struct SettingsContentView: View {
         }
         .fileImporter(
             isPresented: $importingBackup,
-            allowedContentTypes: TechneBackupDocument.readableContentTypes,
+            allowedContentTypes: RelayBackupDocument.readableContentTypes,
             allowsMultipleSelection: false
         ) { result in
             switch result {
@@ -90,7 +90,7 @@ struct SettingsContentView: View {
                 Task { await ApplicationRelaunchController.shared.requestRelaunch() }
             }
         } message: {
-            Text("Techne 将在重新启动后使用所选语言。")
+            Text("Relay 将在重新启动后使用所选语言。")
         }
         .onAppear {
             selectedPane = mainWindowNavigation.consumePendingSettingsPane() ?? .general
@@ -140,7 +140,7 @@ struct SettingsContentView: View {
             } header: {
                 Text("数据与备份")
             } footer: {
-                Text("应用状态数据存放在 ~/Library/Application Support/studio.slippindylan.Techne/ 目录下。")
+                Text("应用状态数据存放在 ~/Library/Application Support/studio.slippindylan.Relay/ 目录下。")
             }
 
             LoggingSettingsSection()

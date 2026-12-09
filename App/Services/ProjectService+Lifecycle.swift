@@ -8,7 +8,7 @@ extension ProjectService {
 
     func startUnlocked(for project: Project) async -> Result<Void, ProjectServiceError> {
         guard !isShuttingDown else {
-            return .failure(.processStartFailed(AppLocalized("退出 Techne")))
+            return .failure(.processStartFailed(AppLocalized("退出 Relay")))
         }
         guard let current = projects.first(where: { $0.id == project.id }) else {
             return .failure(.pathNotFound(project.path))
@@ -52,7 +52,7 @@ extension ProjectService {
             return .failure(.pathNotFound(project.path))
         }
         guard isShuttingDown == false else {
-            return .failure(.processStartFailed(AppLocalized("退出 Techne")))
+            return .failure(.processStartFailed(AppLocalized("退出 Relay")))
         }
         guard projects[index].transitionState == .idle else {
             return .failure(.processStartFailed(AppLocalized("error.process.managed_process_already_running")))
@@ -84,7 +84,7 @@ extension ProjectService {
         projects[index].recordShellProcess(pid: nil)
         projects[index].transitionState = .idle
         guard isShuttingDown == false else {
-            return .failure(.processStartFailed(AppLocalized("退出 Techne")))
+            return .failure(.processStartFailed(AppLocalized("退出 Relay")))
         }
         if stoppedExistingProcesses {
             appendSystemTerminalMessage(AppLocalized("terminal.project.restarting"), for: project.id)

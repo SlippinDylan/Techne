@@ -1,6 +1,6 @@
 //
 //  CardBackgroundColor.swift
-//  Techne
+//  Relay
 //
 //  自适应卡片背景色
 //  在浅色模式下略带灰度，深色模式下使用系统控件背景色

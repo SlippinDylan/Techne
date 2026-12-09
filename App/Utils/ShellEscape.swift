@@ -1,6 +1,6 @@
 //
 //  ShellEscape.swift
-//  Techne
+//  Relay
 //
 //  Shell 命令转义工具
 //

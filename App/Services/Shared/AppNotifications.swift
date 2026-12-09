@@ -1,6 +1,6 @@
 //
 //  AppNotifications.swift
-//  Techne
+//  Relay
 //
 //  Created by SlippinDylan on 2026/3/12.
 //

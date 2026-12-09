@@ -1,6 +1,6 @@
 //
 //  AppPanelCard.swift
-//  Techne
+//  Relay
 //
 //  Created by OpenAI Codex on 2026/05/20.
 //

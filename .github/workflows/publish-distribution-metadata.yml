@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Published Techne tag to synchronize
+        description: Published Relay tag to synchronize
         required: true
         type: string
 
@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: distribution-metadata-techne
+  group: distribution-metadata-relay
   cancel-in-progress: false
 
 jobs:
@@ -66,7 +66,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          archive_dir="$RUNNER_TEMP/techne-updates"
+          archive_dir="$RUNNER_TEMP/relay-updates"
           mkdir -p "$archive_dir"
           gh release download "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
@@ -114,9 +114,9 @@ jobs:
         run: |
           set -euo pipefail
           : "${SPARKLE_ED_PRIVATE_KEY:?Missing SPARKLE_ED_PRIVATE_KEY secret}"
-          archive_dir="$RUNNER_TEMP/techne-updates"
+          archive_dir="$RUNNER_TEMP/relay-updates"
           appcast_path="$archive_dir/appcast.xml"
-          tap_appcast='homebrew-tap/docs/techne/appcast.xml'
+          tap_appcast='homebrew-tap/docs/relay/appcast.xml'
           tools_dir="$RUNNER_TEMP/Sparkle-$SPARKLE_VERSION"
           mkdir -p "$(dirname "$tap_appcast")"
           appcast_plan=append
@@ -129,11 +129,11 @@ jobs:
           if [[ "$appcast_plan" == 'append' ]]; then
             arguments=(
               --ed-key-file -
-              --download-url-prefix "https://github.com/SlippinDylan/Techne/releases/download/$TAG/"
+              --download-url-prefix "https://github.com/SlippinDylan/Relay/releases/download/$TAG/"
               --embed-release-notes
               --maximum-deltas 0
               --maximum-versions 3
-              --link 'https://github.com/SlippinDylan/Techne'
+              --link 'https://github.com/SlippinDylan/Relay'
               -o "$appcast_path"
             )
             if [[ "$CHANNEL" != 'stable' ]]; then
@@ -150,9 +150,9 @@ jobs:
 
           dmg_sha256="$(shasum -a 256 "$archive_dir/$DMG_NAME" | awk '{ print $1 }')"
           case "$CHANNEL" in
-            stable) cask_path='homebrew-tap/Casks/techne.rb' ;;
-            alpha) cask_path='homebrew-tap/Casks/techne@alpha.rb' ;;
-            beta) cask_path='homebrew-tap/Casks/techne@beta.rb' ;;
+            stable) cask_path='homebrew-tap/Casks/relay.rb' ;;
+            alpha) cask_path='homebrew-tap/Casks/relay@alpha.rb' ;;
+            beta) cask_path='homebrew-tap/Casks/relay@beta.rb' ;;
             *) echo "Unsupported update channel: $CHANNEL" >&2; exit 1 ;;
           esac
           existing_cask_path=''
@@ -170,15 +170,15 @@ jobs:
           VERSION: ${{ steps.manifest.outputs.version }}
         run: |
           set -euo pipefail
-          appcast='homebrew-tap/docs/techne/appcast.xml'
+          appcast='homebrew-tap/docs/relay/appcast.xml'
           xmllint --noout "$appcast"
           grep -Fq "<sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>" "$appcast"
           grep -Fq "$DMG_NAME" "$appcast"
           grep -Fq 'sparkle:edSignature=' "$appcast"
           case "$CHANNEL" in
-            stable) cask='homebrew-tap/Casks/techne.rb'; cask_token='techne' ;;
-            alpha) cask='homebrew-tap/Casks/techne@alpha.rb'; cask_token='techne@alpha'; grep -Fq '<sparkle:channel>alpha</sparkle:channel>' "$appcast" ;;
-            beta) cask='homebrew-tap/Casks/techne@beta.rb'; cask_token='techne@beta'; grep -Fq '<sparkle:channel>beta</sparkle:channel>' "$appcast" ;;
+            stable) cask='homebrew-tap/Casks/relay.rb'; cask_token='relay' ;;
+            alpha) cask='homebrew-tap/Casks/relay@alpha.rb'; cask_token='relay@alpha'; grep -Fq '<sparkle:channel>alpha</sparkle:channel>' "$appcast" ;;
+            beta) cask='homebrew-tap/Casks/relay@beta.rb'; cask_token='relay@beta'; grep -Fq '<sparkle:channel>beta</sparkle:channel>' "$appcast" ;;
             *) exit 1 ;;
           esac
           ruby -c "$cask"
@@ -198,13 +198,13 @@ jobs:
           set -euo pipefail
           git -C homebrew-tap config user.name 'github-actions[bot]'
           git -C homebrew-tap config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git -C homebrew-tap add Casks docs/techne/appcast.xml
+          git -C homebrew-tap add Casks docs/relay/appcast.xml
           if git -C homebrew-tap diff --cached --quiet; then
             echo 'Homebrew tap already contains this distribution metadata.'
             exit 0
           fi
           git -C homebrew-tap diff --cached --check
-          git -C homebrew-tap commit -m "chore: update Techne to $VERSION"
+          git -C homebrew-tap commit -m "chore: update Relay to $VERSION"
           for attempt in 1 2 3; do
             if git -C homebrew-tap push origin main; then
               exit 0

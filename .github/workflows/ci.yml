@@ -51,7 +51,7 @@ jobs:
           node --test .github/scripts/*.test.mjs
 
   macos-check:
-    name: Test and build Techne
+    name: Test and build Relay
     needs: lightweight-check
     if: needs.lightweight-check.outputs.run_macos == 'true'
     runs-on: macos-26
@@ -71,12 +71,12 @@ jobs:
           xcodebuild -version
           node --version
 
-      - name: Test Techne
+      - name: Test Relay
         run: |
           set -o pipefail
           xcodebuild test \
-            -project Techne.xcodeproj \
-            -scheme Techne \
+            -project Relay.xcodeproj \
+            -scheme Relay \
             -destination 'platform=macOS,arch=arm64' \
             -derivedDataPath build/DerivedData-Tests \
             CODE_SIGNING_ALLOWED=NO \
@@ -87,8 +87,8 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild build \
-            -project Techne.xcodeproj \
-            -scheme Techne \
+            -project Relay.xcodeproj \
+            -scheme Relay \
             -configuration Release \
             -destination 'generic/platform=macOS' \
             -derivedDataPath build/DerivedData-Release \
@@ -100,15 +100,15 @@ jobs:
 
       - name: Verify artifact contract
         run: |
-          app='build/DerivedData-Release/Build/Products/Release/Techne.app'
-          binary="$app/Contents/MacOS/Techne"
+          app='build/DerivedData-Release/Build/Products/Release/Relay.app'
+          binary="$app/Contents/MacOS/Relay"
           test -x "$binary"
           test "$(lipo -archs "$binary")" = 'arm64'
           test "$(vtool -show-build "$binary" | grep -c 'minos 26.0')" -eq 1
           test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")" = '26.0'
-          test "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$app/Contents/Info.plist")" = 'https://slippindylan.github.io/homebrew-tap/techne/appcast.xml'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$app/Contents/Info.plist")" = 'https://slippindylan.github.io/homebrew-tap/relay/appcast.xml'
           test "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$app/Contents/Info.plist")" = 'TLw+HvAZdTlZUmR3IRYPf+GNOZ1F5yH1repc6UCkrEA='
-          test "$(/usr/libexec/PlistBuddy -c 'Print :TechneUpdaterEnabled' "$app/Contents/Info.plist")" = 'YES'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :RelayUpdaterEnabled' "$app/Contents/Info.plist")" = 'YES'
           test -d "$app/Contents/Frameworks/Sparkle.framework"
           for language in en zh-Hans zh-Hant; do
             test -s "$app/Contents/Resources/$language.lproj/Localizable.strings"

@@ -1,6 +1,6 @@
 //
 //  AppDelegate.swift
-//  Techne
+//  Relay
 //  应用生命周期管理
 //
 

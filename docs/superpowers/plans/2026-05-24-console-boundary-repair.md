@@ -13,9 +13,9 @@
 ### Task 1: Lock in regression tests
 
 **Files:**
-- Modify: `TechneTests/App/AppScrollerPolicyTests.swift`
-- Modify: `TechneTests/Views/ConsolePanelStyleTests.swift`
-- Modify: `TechneTests/App/ContentViewPreviewTests.swift`
+- Modify: `RelayTests/App/AppScrollerPolicyTests.swift`
+- Modify: `RelayTests/Views/ConsolePanelStyleTests.swift`
+- Modify: `RelayTests/App/ContentViewPreviewTests.swift`
 
 - [ ] Add failing assertions for system-respecting scroll policy, multi-line structured log rows, and hermetic preview dependencies.
 - [ ] Run the targeted tests and confirm they fail for the expected reasons.
@@ -23,9 +23,9 @@
 ### Task 2: Restore scroll-policy boundaries and log readability
 
 **Files:**
-- Modify: `Techne/Views/Shared/Scrolling/AppScrollerPolicy.swift`
-- Modify: `Techne/Views/Shared/Scrolling/AppScrollChrome.swift`
-- Modify: `Techne/Views/Shared/Components/StructuredLogTableView.swift`
+- Modify: `Relay/Views/Shared/Scrolling/AppScrollerPolicy.swift`
+- Modify: `Relay/Views/Shared/Scrolling/AppScrollChrome.swift`
+- Modify: `Relay/Views/Shared/Components/StructuredLogTableView.swift`
 
 - [ ] Restore the intended app-window overlay/autohide scroll policy for explicitly marked surfaces without reintroducing descendant scroll-view bleed.
 - [ ] Keep console-only scroller styling inside `ConsoleViewportScrollView`.
@@ -35,9 +35,9 @@
 ### Task 3: Build hermetic preview dependencies
 
 **Files:**
-- Modify: `Techne/ContentView.swift`
-- Modify: `Techne/Services/ProjectService.swift`
-- Modify: `Techne/Services/Shared/PersistenceService.swift` if a preview helper is needed there
+- Modify: `Relay/ContentView.swift`
+- Modify: `Relay/Services/ProjectService.swift`
+- Modify: `Relay/Services/Shared/PersistenceService.swift` if a preview helper is needed there
 
 - [ ] Introduce a preview dependency builder with isolated temporary persistence.
 - [ ] Add an explicit startup mode for `ProjectService` so preview construction does not load or refresh real state.

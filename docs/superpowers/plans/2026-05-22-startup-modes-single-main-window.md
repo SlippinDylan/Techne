@@ -13,14 +13,14 @@
 ### Task 1: Model explicit startup modes and migrate persisted projects safely
 
 **Files:**
-- Modify: `Techne/Models/Project.swift`
-- Modify: `Techne/Models/ProjectCommandSnapshotResolver.swift`
-- Modify: `Techne/Views/ProjectCommandDetailsPopover.swift`
-- Test: `TechneTests/Models/ProjectSnapshotMigrationTests.swift`
+- Modify: `Relay/Models/Project.swift`
+- Modify: `Relay/Models/ProjectCommandSnapshotResolver.swift`
+- Modify: `Relay/Views/ProjectCommandDetailsPopover.swift`
+- Test: `RelayTests/Models/ProjectSnapshotMigrationTests.swift`
 
 - [ ] **Step 1: Write the failing model and migration tests**
 
-Add these tests to `TechneTests/Models/ProjectSnapshotMigrationTests.swift`:
+Add these tests to `RelayTests/Models/ProjectSnapshotMigrationTests.swift`:
 
 ```swift
     @Test
@@ -115,14 +115,14 @@ Add these tests to `TechneTests/Models/ProjectSnapshotMigrationTests.swift`:
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/ProjectSnapshotMigrationTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/ProjectSnapshotMigrationTests
 ```
 
 Expected: FAIL with compiler errors for missing `ProjectStartupMode`, missing `availableStartupModes`, or missing selection helpers.
 
 - [ ] **Step 3: Implement the persisted startup mode model and resolver updates**
 
-Update `Techne/Models/Project.swift` with a focused model that preserves `startCommand` as the compatibility mirror:
+Update `Relay/Models/Project.swift` with a focused model that preserves `startCommand` as the compatibility mirror:
 
 ```swift
 enum ProjectStartupModeSource: String, Codable, Sendable {
@@ -151,7 +151,7 @@ extension Project {
 }
 ```
 
-Update the persisted `Project` shape in `Techne/Models/Project.swift`:
+Update the persisted `Project` shape in `Relay/Models/Project.swift`:
 
 ```swift
     var availableStartupModes: [ProjectStartupMode]
@@ -174,7 +174,7 @@ Initialize and decode them with backward-compatible defaults:
         }
 ```
 
-Update `Techne/Models/ProjectCommandSnapshotResolver.swift` so the snapshot carries startup mode candidates:
+Update `Relay/Models/ProjectCommandSnapshotResolver.swift` so the snapshot carries startup mode candidates:
 
 ```swift
 struct ProjectCommandSnapshot: Equatable, Sendable {
@@ -240,7 +240,7 @@ Use that detector in `viteSnapshot`, `nextSnapshot`, and `genericDevServerSnapsh
         )
 ```
 
-Update `Techne/Views/ProjectCommandDetailsPopover.swift` to show the currently selected startup mode label and all available startup commands:
+Update `Relay/Views/ProjectCommandDetailsPopover.swift` to show the currently selected startup mode label and all available startup commands:
 
 ```swift
             Section(title: "当前启动模式", value: project.selectedStartupMode?.displayName ?? "默认"),
@@ -256,7 +256,7 @@ Update `Techne/Views/ProjectCommandDetailsPopover.swift` to show the currently s
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/ProjectSnapshotMigrationTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/ProjectSnapshotMigrationTests
 ```
 
 Expected: PASS for the new startup mode detection, legacy migration, and compatibility mirror behavior.
@@ -264,22 +264,22 @@ Expected: PASS for the new startup mode detection, legacy migration, and compati
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Techne/Models/Project.swift Techne/Models/ProjectCommandSnapshotResolver.swift Techne/Views/ProjectCommandDetailsPopover.swift TechneTests/Models/ProjectSnapshotMigrationTests.swift
+git add Relay/Models/Project.swift Relay/Models/ProjectCommandSnapshotResolver.swift Relay/Views/ProjectCommandDetailsPopover.swift RelayTests/Models/ProjectSnapshotMigrationTests.swift
 git commit -m "feat: persist project startup modes"
 ```
 
 ### Task 2: Expose startup modes in add-project preview and project cards without bloating the card
 
 **Files:**
-- Modify: `Techne/Views/AddProjectSheet.swift`
-- Create: `Techne/Views/Shared/Components/StartupModePicker.swift`
-- Modify: `Techne/Views/ProjectCard.swift`
-- Modify: `Techne/Views/ProjectListView.swift`
-- Test: `TechneTests/Models/ProjectSnapshotMigrationTests.swift`
+- Modify: `Relay/Views/AddProjectSheet.swift`
+- Create: `Relay/Views/Shared/Components/StartupModePicker.swift`
+- Modify: `Relay/Views/ProjectCard.swift`
+- Modify: `Relay/Views/ProjectListView.swift`
+- Test: `RelayTests/Models/ProjectSnapshotMigrationTests.swift`
 
 - [ ] **Step 1: Write the failing presentation tests**
 
-Add these tests to `TechneTests/Models/ProjectSnapshotMigrationTests.swift`:
+Add these tests to `RelayTests/Models/ProjectSnapshotMigrationTests.swift`:
 
 ```swift
     @Test
@@ -318,14 +318,14 @@ Add these tests to `TechneTests/Models/ProjectSnapshotMigrationTests.swift`:
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/ProjectSnapshotMigrationTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/ProjectSnapshotMigrationTests
 ```
 
 Expected: FAIL if the resolver still emits unlabeled or incomplete startup modes.
 
 - [ ] **Step 3: Implement a dedicated startup mode picker and wire it into the two entry points**
 
-Create `Techne/Views/Shared/Components/StartupModePicker.swift`:
+Create `Relay/Views/Shared/Components/StartupModePicker.swift`:
 
 ```swift
 import SwiftUI
@@ -366,7 +366,7 @@ struct StartupModePicker: View {
 }
 ```
 
-Update `Techne/Views/AddProjectSheet.swift` so the preview lists every detected startup mode instead of only the single selected command:
+Update `Relay/Views/AddProjectSheet.swift` so the preview lists every detected startup mode instead of only the single selected command:
 
 ```swift
             if let snapshot = snapshotPreview {
@@ -380,7 +380,7 @@ Update `Techne/Views/AddProjectSheet.swift` so the preview lists every detected 
             }
 ```
 
-Update `Techne/Views/ProjectCard.swift` so the title row includes the new picker beside the command snapshot badge:
+Update `Relay/Views/ProjectCard.swift` so the title row includes the new picker beside the command snapshot badge:
 
 ```swift
             if project.type == .devServer, project.availableStartupModes.count > 1 {
@@ -410,7 +410,7 @@ and:
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/ProjectSnapshotMigrationTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/ProjectSnapshotMigrationTests
 ```
 
 Expected: PASS, confirming the mode list and labels are stable enough for the UI to render deterministically.
@@ -418,20 +418,20 @@ Expected: PASS, confirming the mode list and labels are stable enough for the UI
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Techne/Views/AddProjectSheet.swift Techne/Views/Shared/Components/StartupModePicker.swift Techne/Views/ProjectCard.swift Techne/Views/ProjectListView.swift TechneTests/Models/ProjectSnapshotMigrationTests.swift
+git add Relay/Views/AddProjectSheet.swift Relay/Views/Shared/Components/StartupModePicker.swift Relay/Views/ProjectCard.swift Relay/Views/ProjectListView.swift RelayTests/Models/ProjectSnapshotMigrationTests.swift
 git commit -m "feat: expose startup mode selection in project cards"
 ```
 
 ### Task 3: Make startup mode changes durable and restart running projects immediately
 
 **Files:**
-- Modify: `Techne/Services/ProjectService.swift`
-- Modify: `Techne/Views/ProjectListView.swift`
-- Test: `TechneTests/Startup/ProjectServiceStartupRecoveryTests.swift`
+- Modify: `Relay/Services/ProjectService.swift`
+- Modify: `Relay/Views/ProjectListView.swift`
+- Test: `RelayTests/Startup/ProjectServiceStartupRecoveryTests.swift`
 
 - [ ] **Step 1: Write the failing service tests**
 
-Add these tests to `TechneTests/Startup/ProjectServiceStartupRecoveryTests.swift`:
+Add these tests to `RelayTests/Startup/ProjectServiceStartupRecoveryTests.swift`:
 
 ```swift
     @Test
@@ -536,14 +536,14 @@ Add these tests to `TechneTests/Startup/ProjectServiceStartupRecoveryTests.swift
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/ProjectServiceStartupRecoveryTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/ProjectServiceStartupRecoveryTests
 ```
 
 Expected: FAIL because `ProjectService` does not yet expose `switchStartupMode(for:to:)`.
 
 - [ ] **Step 3: Implement durable mode switching with immediate restart semantics**
 
-Add this API to `Techne/Services/ProjectService.swift`:
+Add this API to `Relay/Services/ProjectService.swift`:
 
 ```swift
     @MainActor
@@ -576,7 +576,7 @@ Add this API to `Techne/Services/ProjectService.swift`:
     }
 ```
 
-Update `Techne/Views/ProjectListView.swift` with a thin forwarding helper instead of embedding service logic in the view body:
+Update `Relay/Views/ProjectListView.swift` with a thin forwarding helper instead of embedding service logic in the view body:
 
 ```swift
     private func switchStartupMode(for project: Project, to modeID: String) {
@@ -599,7 +599,7 @@ Do not call `stopServer(..., cleanCache: true)` during a mode switch. Restarting
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/ProjectServiceStartupRecoveryTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/ProjectServiceStartupRecoveryTests
 ```
 
 Expected: PASS for stopped-mode persistence and running-mode restart coverage.
@@ -607,29 +607,29 @@ Expected: PASS for stopped-mode persistence and running-mode restart coverage.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Techne/Services/ProjectService.swift Techne/Views/ProjectListView.swift TechneTests/Startup/ProjectServiceStartupRecoveryTests.swift
+git add Relay/Services/ProjectService.swift Relay/Views/ProjectListView.swift RelayTests/Startup/ProjectServiceStartupRecoveryTests.swift
 git commit -m "feat: restart running projects on startup mode changes"
 ```
 
 ### Task 4: Enforce a singleton main window and route Cmd+1/Cmd+2/Cmd+3 to the existing window
 
 **Files:**
-- Create: `Techne/Services/Shared/MainWindowCoordinator.swift`
-- Modify: `Techne/TechneApp.swift`
-- Modify: `Techne/Views/MenuBarView.swift`
-- Modify: `Techne/ContentView.swift`
-- Modify: `Techne/AppDelegate.swift`
-- Modify: `Techne/Services/Shared/WindowManager.swift`
-- Test: `TechneTests/App/MainWindowCoordinatorTests.swift`
+- Create: `Relay/Services/Shared/MainWindowCoordinator.swift`
+- Modify: `Relay/RelayApp.swift`
+- Modify: `Relay/Views/MenuBarView.swift`
+- Modify: `Relay/ContentView.swift`
+- Modify: `Relay/AppDelegate.swift`
+- Modify: `Relay/Services/Shared/WindowManager.swift`
+- Test: `RelayTests/App/MainWindowCoordinatorTests.swift`
 
 - [ ] **Step 1: Write the failing coordinator tests**
 
-Create `TechneTests/App/MainWindowCoordinatorTests.swift`:
+Create `RelayTests/App/MainWindowCoordinatorTests.swift`:
 
 ```swift
 import AppKit
 import Testing
-@testable import Techne
+@testable import Relay
 
 struct MainWindowCoordinatorTests {
     @Test
@@ -674,14 +674,14 @@ struct MainWindowCoordinatorTests {
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/MainWindowCoordinatorTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/MainWindowCoordinatorTests
 ```
 
 Expected: FAIL because `MainWindowCoordinator` does not exist yet.
 
 - [ ] **Step 3: Implement the singleton main-window route**
 
-Create `Techne/Services/Shared/MainWindowCoordinator.swift`:
+Create `Relay/Services/Shared/MainWindowCoordinator.swift`:
 
 ```swift
 import AppKit
@@ -730,10 +730,10 @@ struct MainWindowCoordinator {
 }
 ```
 
-Update `Techne/TechneApp.swift` to replace the multi-instance scene:
+Update `Relay/RelayApp.swift` to replace the multi-instance scene:
 
 ```swift
-        Window("Techne", id: "main") {
+        Window("Relay", id: "main") {
             ContentView(
                 commandConfigService: commandConfigService,
                 projectService: projectService
@@ -742,7 +742,7 @@ Update `Techne/TechneApp.swift` to replace the multi-instance scene:
         }
 ```
 
-Update `Techne/Views/MenuBarView.swift` so `Cmd+1` / `Cmd+2` / `Cmd+3` ask the coordinator to reuse the existing main window instead of always calling `openWindow(id: "main")` first:
+Update `Relay/Views/MenuBarView.swift` so `Cmd+1` / `Cmd+2` / `Cmd+3` ask the coordinator to reuse the existing main window instead of always calling `openWindow(id: "main")` first:
 
 ```swift
     private func openAndFocusWindow() {
@@ -750,7 +750,7 @@ Update `Techne/Views/MenuBarView.swift` so `Cmd+1` / `Cmd+2` / `Cmd+3` ask the c
     }
 ```
 
-Update `Techne/Services/Shared/WindowManager.swift` to delegate to the same focus rules instead of duplicating them:
+Update `Relay/Services/Shared/WindowManager.swift` to delegate to the same focus rules instead of duplicating them:
 
 ```swift
     static func showMainWindow(identifier: String = "main") {
@@ -761,7 +761,7 @@ Update `Techne/Services/Shared/WindowManager.swift` to delegate to the same focu
     }
 ```
 
-Update `Techne/AppDelegate.swift` to restore the singleton main window when the app is reopened from the dock or menu-bar flow:
+Update `Relay/AppDelegate.swift` to restore the singleton main window when the app is reopened from the dock or menu-bar flow:
 
 ```swift
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -777,7 +777,7 @@ Keep the existing `NotificationCenter`-based sidebar switching in `ContentView.s
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/MainWindowCoordinatorTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/MainWindowCoordinatorTests
 ```
 
 Expected: PASS, proving the coordinator reuses an existing main window and only requests `openWindow` when the window is absent.
@@ -787,7 +787,7 @@ Expected: PASS, proving the coordinator reuses an existing main window and only 
 Run:
 
 ```bash
-xcodebuild test -project Techne.xcodeproj -scheme Techne -destination 'platform=macOS' -only-testing:TechneTests/ProjectSnapshotMigrationTests -only-testing:TechneTests/ProjectServiceStartupRecoveryTests -only-testing:TechneTests/MainWindowCoordinatorTests
+xcodebuild test -project Relay.xcodeproj -scheme Relay -destination 'platform=macOS' -only-testing:RelayTests/ProjectSnapshotMigrationTests -only-testing:RelayTests/ProjectServiceStartupRecoveryTests -only-testing:RelayTests/MainWindowCoordinatorTests
 ```
 
 Expected: PASS for startup mode persistence, restart orchestration, and singleton main-window routing.
@@ -795,6 +795,6 @@ Expected: PASS for startup mode persistence, restart orchestration, and singleto
 - [ ] **Step 6: Commit**
 
 ```bash
-git add Techne/Services/Shared/MainWindowCoordinator.swift Techne/TechneApp.swift Techne/Views/MenuBarView.swift Techne/ContentView.swift Techne/AppDelegate.swift Techne/Services/Shared/WindowManager.swift TechneTests/App/MainWindowCoordinatorTests.swift
+git add Relay/Services/Shared/MainWindowCoordinator.swift Relay/RelayApp.swift Relay/Views/MenuBarView.swift Relay/ContentView.swift Relay/AppDelegate.swift Relay/Services/Shared/WindowManager.swift RelayTests/App/MainWindowCoordinatorTests.swift
 git commit -m "fix: reuse existing main window from menu bar shortcuts"
 ```
