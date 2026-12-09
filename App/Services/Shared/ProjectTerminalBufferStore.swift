@@ -14,6 +14,7 @@ final class ProjectTerminalBufferStore {
     private(set) var text = ""
     private(set) var hasOutput = false
     @ObservationIgnored private var characterCount = 0
+    @ObservationIgnored var onDidChange: (() -> Void)?
     private let limit: Int
 
     nonisolated init(limit: Int = AppConfig.Process.terminalOutputLimit) {
@@ -41,13 +42,17 @@ final class ProjectTerminalBufferStore {
         } else if overflow > 0 && hasOutput {
             updateVisibility()
         }
+        onDidChange?()
     }
 
-    func replace(with value: String) {
+    func replace(with value: String, notify: Bool = true) {
         position = Position()
         text = String(value.suffix(limit))
         characterCount = text.count
         updateVisibility()
+        if notify {
+            onDidChange?()
+        }
     }
 
     private func updateVisibility() {

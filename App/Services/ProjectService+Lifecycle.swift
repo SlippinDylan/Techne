@@ -94,6 +94,7 @@ extension ProjectService {
 
     @MainActor
     func shutdownAllProjects() async -> [ProjectShutdownFailure] {
+        defer { flushTerminalOutputs() }
         let busy = projects.filter { projectsWithPendingOperations.contains($0.id) }
         if !busy.isEmpty {
             return busy.map { ProjectShutdownFailure(projectName: $0.name, message: AppLocalized("error.project.operation_in_progress")) }

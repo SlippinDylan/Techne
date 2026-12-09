@@ -11396,6 +11396,28 @@
           }
         }
       }
+    },
+    "terminal.previous_session_divider": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "─── Previous Session Output ───\n"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "─── 上次会话输出 ───\n"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "─── 上次工作階段輸出 ───\n"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

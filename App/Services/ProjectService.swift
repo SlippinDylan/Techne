@@ -42,6 +42,8 @@ final class ProjectService {
     let notifications: NotificationCenter
     let processService: ProcessService
     private let persistenceService: PersistenceService<Project>
+    private let terminalPersistenceStore: ProjectTerminalPersistenceStore
+    private let terminalSaveDebounceNanoseconds: UInt64
     private let logService: LogService
     let operationsManager: ProjectOperationsManager
     @ObservationIgnored lazy var processManager = ProcessManager(processService: processService, logService: logService) { [weak self] in
@@ -55,6 +57,9 @@ final class ProjectService {
     var devServerDetectionTriggeredProjectIDs: Set<UUID> = []
     @MainActor var projectsWithPendingOperations: Set<UUID> = []
     @MainActor var activeRunIDs: [UUID: UUID] = [:]
+    @ObservationIgnored private var dirtyTerminalProjectIDs: Set<UUID> = []
+    @ObservationIgnored private var terminalBufferRevisions: [UUID: UInt64] = [:]
+    @ObservationIgnored private var terminalSaveTasks: [UUID: Task<Void, Never>] = [:]
 
     // MARK: - Initialization
 
@@ -68,7 +73,9 @@ final class ProjectService {
         notifications: NotificationCenter = .default,
         logService: LogService = .shared,
         readStatus: @escaping StatusReader = BackgroundWorker.shared.getProjectStatus(path:pid:),
-        startupBehavior: ProjectServiceStartupBehavior = .restoreAndRefresh
+        startupBehavior: ProjectServiceStartupBehavior = .restoreAndRefresh,
+        terminalPersistenceStore: ProjectTerminalPersistenceStore? = nil,
+        terminalSaveDebounceNanoseconds: UInt64 = 1_500_000_000
     ) {
         self.readStatus = readStatus
         self.logService = logService
@@ -78,6 +85,13 @@ final class ProjectService {
         self.operationsManager = operationsManager
         self.weChatDevToolsService = weChatDevToolsService
         self.persistenceService = persistenceService
+        self.terminalPersistenceStore = terminalPersistenceStore
+            ?? ProjectTerminalPersistenceStore(
+                directoryURL: persistenceService.storageURL
+                    .deletingLastPathComponent()
+                    .appendingPathComponent("terminals", isDirectory: true)
+            )
+        self.terminalSaveDebounceNanoseconds = terminalSaveDebounceNanoseconds
         applyStartupBehavior(startupBehavior)
     }
 
@@ -126,6 +140,7 @@ final class ProjectService {
             return .failure(error)
         }
 
+        bindTerminalBuffer(for: project)
         synchronizeMonitorsWithProjects()
         refreshProjectStatusAsync(at: canonicalPath)
         return .success(project)
@@ -136,6 +151,11 @@ final class ProjectService {
     func removeProject(_ project: Project) -> Result<Void, ProjectServiceError> {
         let result = persistProjects(projects.filter { $0.id != project.id })
         guard case .success = result else { return result }
+        terminalSaveTasks[project.id]?.cancel()
+        terminalSaveTasks[project.id] = nil
+        dirtyTerminalProjectIDs.remove(project.id)
+        terminalBufferRevisions.removeValue(forKey: project.id)
+        removePersistedTerminalOutput(for: project.id)
         processManager.cancelManagedExecution(for: project.id)
         activeRunIDs[project.id] = nil
         statusRequests[project.id] = nil
@@ -165,6 +185,7 @@ final class ProjectService {
         }
         let migrated = ProjectPersistenceMigration.migrate(projects: proposed, commandConfigs: proposedConfigs)
         try applyMigration(migrated)
+        bindTerminalBuffers()
         synchronizeMonitorsWithProjects()
         refreshAll()
     }
@@ -218,6 +239,7 @@ final class ProjectService {
             persistenceError = error
             logService.error(error.localizedDescription)
         }
+        restoreAndBindTerminalBuffers()
         synchronizeMonitorsWithProjects()
         if shouldRefresh { refreshAll() }
     }
@@ -248,5 +270,134 @@ final class ProjectService {
     func cleanCommand(for project: Project) -> String {
         let trimmedCommand = project.cleanCommand.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmedCommand.isEmpty ? AppConfig.Git.cacheCleanCommand : trimmedCommand
+    }
+
+    @MainActor
+    func flushTerminalOutputs() {
+        for task in terminalSaveTasks.values {
+            task.cancel()
+        }
+        terminalSaveTasks.removeAll()
+
+        let pendingProjectIDs = dirtyTerminalProjectIDs
+        for projectID in pendingProjectIDs {
+            if persistTerminalOutputSyncIfPresent(for: projectID) {
+                terminalBufferRevisions[projectID, default: 0] &+= 1
+                dirtyTerminalProjectIDs.remove(projectID)
+            }
+        }
+        terminalPersistenceStore.flush()
+    }
+
+    @MainActor
+    private func restoreAndBindTerminalBuffers() {
+        for project in projects {
+            do {
+                if let saved = try terminalPersistenceStore.load(for: project.id) {
+                    let restored = ProjectTerminalPersistenceStore.restoredDisplayText(
+                        from: saved,
+                        divider: AppLocalized("terminal.previous_session_divider")
+                    )
+                    project.terminalBuffer.replace(with: restored, notify: false)
+                }
+            } catch {
+                logService.warning("Failed to restore terminal output for \(project.name): \(error.localizedDescription)")
+            }
+            bindTerminalBuffer(for: project)
+        }
+    }
+
+    @MainActor
+    private func bindTerminalBuffers() {
+        for project in projects {
+            bindTerminalBuffer(for: project)
+        }
+    }
+
+    @MainActor
+    private func bindTerminalBuffer(for project: Project) {
+        let projectID = project.id
+        project.terminalBuffer.onDidChange = { [weak self] in
+            self?.handleTerminalBufferDidChange(for: projectID)
+        }
+    }
+
+    @MainActor
+    private func handleTerminalBufferDidChange(for projectID: UUID) {
+        guard let project = projects.first(where: { $0.id == projectID }) else { return }
+
+        terminalBufferRevisions[projectID, default: 0] &+= 1
+
+        if project.terminalBuffer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            terminalSaveTasks[projectID]?.cancel()
+            terminalSaveTasks[projectID] = nil
+            if removePersistedTerminalOutput(for: projectID) {
+                dirtyTerminalProjectIDs.remove(projectID)
+            } else {
+                // Keep dirty so shutdown retries deleting the stale snapshot if permissions recover.
+                dirtyTerminalProjectIDs.insert(projectID)
+            }
+            return
+        }
+
+        dirtyTerminalProjectIDs.insert(projectID)
+        // Throttle rather than resetting on every line so continuous output still snapshots periodically.
+        guard terminalSaveTasks[projectID] == nil else { return }
+        let debounce = terminalSaveDebounceNanoseconds
+        terminalSaveTasks[projectID] = Task { @MainActor [weak self] in
+            do {
+                if debounce > 0 {
+                    try await Task.sleep(nanoseconds: debounce)
+                }
+                guard let self, !Task.isCancelled else { return }
+                self.terminalSaveTasks[projectID] = nil
+                let revision = self.terminalBufferRevisions[projectID] ?? 0
+                self.persistTerminalOutputAsyncIfPresent(for: projectID, revision: revision)
+            } catch {
+                return
+            }
+        }
+    }
+
+    @MainActor
+    private func persistTerminalOutputAsyncIfPresent(for projectID: UUID, revision: UInt64) {
+        guard let project = projects.first(where: { $0.id == projectID }) else { return }
+        let projectName = project.name
+        let logService = logService
+        terminalPersistenceStore.saveAsync(project.terminalBuffer.text, for: projectID) { [weak self] error in
+            Task { @MainActor in
+                if let error {
+                    logService.warning("Failed to save terminal output for \(projectName): \(error.localizedDescription)")
+                    return
+                }
+                if self?.terminalBufferRevisions[projectID] == revision {
+                    self?.dirtyTerminalProjectIDs.remove(projectID)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func persistTerminalOutputSyncIfPresent(for projectID: UUID) -> Bool {
+        guard let project = projects.first(where: { $0.id == projectID }) else { return true }
+        do {
+            try terminalPersistenceStore.save(project.terminalBuffer.text, for: projectID)
+            return true
+        } catch {
+            logService.warning("Failed to save terminal output for \(project.name): \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    @MainActor
+    @discardableResult
+    private func removePersistedTerminalOutput(for projectID: UUID) -> Bool {
+        do {
+            try terminalPersistenceStore.remove(for: projectID)
+            return true
+        } catch {
+            logService.warning("Failed to remove terminal output for \(projectID): \(error.localizedDescription)")
+            return false
+        }
     }
 }

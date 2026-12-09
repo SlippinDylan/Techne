@@ -46,14 +46,15 @@ Relay 提供英文、简体中文和繁体中文界面。默认跟随 macOS；�
 
 ## 项目模型与持久化
 
-`Project` 是项目运行契约的持久化快照，包含规范化路径、项目类型、运行时类型、命令、依赖策略和启动模式。进程 PID、终端输出和过渡状态属于运行时数据，不持久化。已添加项目不应在运行时重新依赖一个可能已经变化或删除的命令模板。
+`Project` 是项目运行契约的持久化快照，包含规范化路径、项目类型、运行时类型、命令、依赖策略和启动模式。进程 PID 和过渡状态属于运行时数据，不持久化；各项目的终端输出快照则单独缓存在 `~/Library/Application Support/studio.slippindylan.Relay/terminals/<project-id>.log`（不进入 `projects.json` 与备份文件），重开应用后自动恢复并在末尾追加会话分隔提示。已添加项目不应在运行时重新依赖一个可能已经变化或删除的命令模板。
 
 `ProjectService` 负责加载、保存和迁移项目，协调刷新、启动、停止、分支切换与导入。`CommandConfigService` 管理用户定义的命令配置。通用 `PersistenceService` 将 Codable 数据原子写入：
 
 ```text
 ~/Library/Application Support/studio.slippindylan.Relay/
 ├── projects.json
-└── commandconfigs.json
+├── commandconfigs.json
+└── terminals/<project-id>.log
 ```
 
 `ContentView` Preview 通过注入 `PersistenceRoot` 使用隔离临时目录。涉及持久化写入的测试也必须注入临时目录，不得读写真实应用数据。持久化结构发生变化时，需要保持旧数据可解码，或提供显式迁移，并用测试锁定兼容行为。
