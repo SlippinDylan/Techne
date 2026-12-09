@@ -31,6 +31,8 @@ struct RelayApp: App {
         ApplicationQuitCoordinator.shared.register(projectService: projectService)
     }
 
+    private static let mainWindowSize = CGSize(width: 1200, height: 760)
+
     var body: some Scene {
         // 主窗口
         Window("Relay", id: "main") {
@@ -44,9 +46,9 @@ struct RelayApp: App {
             .environment(browserInstances)
             .environment(launchSettings)
             .environment(mainWindowNavigationCoordinator)
-            .frame(minWidth: 1080, minHeight: 700)
+            .frame(minWidth: Self.mainWindowSize.width, minHeight: Self.mainWindowSize.height)
         }
-        .defaultSize(width: 1320, height: 840)
+        .defaultSize(Self.mainWindowSize)
         .windowResizability(.contentMinSize)
         .commands {
             MainWindowNavigationCommands()
