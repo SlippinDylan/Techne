@@ -1,93 +1,19 @@
 {
   "fill" : {
     "linear-gradient" : [
-      "display-p3:0.16863,0.17647,0.19216,1.00000",
-      "display-p3:0.08235,0.08627,0.09804,1.00000"
+      "display-p3:0.22353,0.18824,0.35686,1.00000",
+      "display-p3:0.18824,0.21176,0.25098,1.00000"
     ]
   },
   "groups" : [
     {
-      "hidden" : true,
-      "layers" : [
-        {
-          "glass" : false,
-          "hidden" : false,
-          "image-name" : "Gemini_Generated_Image_ok5wt9ok5wt9ok5w.png",
-          "name" : "relay",
-          "position" : {
-            "scale" : 0.43,
-            "translation-in-points" : [
-              0,
-              0
-            ]
-          }
-        }
-      ],
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
-      },
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.3
-      }
-    },
-    {
-      "hidden" : true,
-      "layers" : [
-        {
-          "image-name" : "appicon-robot-craftsman-mac.png",
-          "name" : "appicon-robot-craftsman-mac",
-          "position" : {
-            "scale" : 0.68,
-            "translation-in-points" : [
-              -15.760000000000105,
-              6.460000000000036
-            ]
-          }
-        }
-      ],
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
-      },
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.5
-      }
-    },
-    {
-      "hidden" : true,
-      "layers" : [
-        {
-          "image-name" : "ミニマルなリレー回路アイコン.png",
-          "name" : "ミニマルなリレー回路アイコン",
-          "position" : {
-            "scale" : 0.85,
-            "translation-in-points" : [
-              0,
-              0
-            ]
-          }
-        }
-      ],
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
-      },
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.3
-      }
-    },
-    {
       "hidden" : false,
       "layers" : [
         {
-          "image-name" : "Gemini_Generated_Image_ehoe1ehoe1ehoe1e.png",
-          "name" : "Gemini_Generated_Image_ehoe1ehoe1ehoe1e",
+          "image-name" : "Gemini_Generated_Image_xq8dgoxq8dgoxq8d (1).png",
+          "name" : "Gemini_Generated_Image_xq8dgoxq8dgoxq8d (1)",
           "position" : {
-            "scale" : 0.55,
+            "scale" : 0.6,
             "translation-in-points" : [
               0,
               0
@@ -95,6 +21,7 @@
           }
         }
       ],
+      "name" : "Group",
       "shadow" : {
         "kind" : "neutral",
         "opacity" : 0.5
